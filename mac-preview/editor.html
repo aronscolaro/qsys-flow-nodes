@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<title>Flow Nodes</title>
+<link rel="stylesheet" href="editor.css">
+<script defer src="graph.js"></script>
+<script defer src="editor.js"></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="mark" aria-hidden="true">⌘</span> Flow Nodes</div>
+  <input id="title" class="title" aria-label="Automation name" placeholder="Automation name" maxlength="180" spellcheck="false">
+  <div class="tools"><button id="new">New</button><button id="open">Open</button><button id="save">Save</button><button id="export">Export .qplug</button><span class="divide"></span><button id="stop" hidden>Stop</button><button id="run" class="primary">▶ Run</button></div>
+</header>
+<main>
+  <aside class="library"><div class="sidehead"><h2>Node library</h2><input id="search" type="search" placeholder="Search nodes" aria-label="Search nodes" autocomplete="off"></div><div id="palette" class="scroll"></div></aside>
+  <section class="canvas-zone"><div class="sectionbar"><h2>Canvas</h2><span id="node-count" class="dim"></span><div class="right"><button id="undo" class="icon" title="Undo (⌘Z)" aria-label="Undo">↶</button><button id="redo" class="icon" title="Redo (⇧⌘Z)" aria-label="Redo">↷</button><span class="divide"></span><button id="zoom-out" class="icon" aria-label="Zoom out">−</button><output id="zoom">100%</output><button id="zoom-in" class="icon" aria-label="Zoom in">+</button><button id="fit">Fit</button></div></div>
+  <div class="canvas-wrap"><div id="viewport" tabindex="0" aria-label="Automation canvas"><div id="sizer"><div id="world"><svg id="wires" aria-label="Connections"></svg><div id="nodes"></div></div></div></div>
+    <div id="empty" hidden><div class="empty-icon" aria-hidden="true">⌘</div><h1>Build an automation</h1><p>Add an event, then connect its <b>Do</b> pin to an action.</p><button class="primary" id="first">＋ Add button event</button><button id="example" class="link">Open example</button></div>
+  </div></section>
+  <aside class="inspector"><div class="sectionbar"><h2>Inspector</h2></div><div id="inspect" class="scroll"></div></aside>
+  <section class="bottom"><div class="preview"><div class="sectionbar"><h2>UCI preview</h2><span id="live-tag" class="dim"></span></div><div id="controls" class="scroll"></div></div>
+    <div class="events"><div class="sectionbar"><h2 id="events-title">Lua events</h2></div><div id="events" class="scroll"></div></div></section>
+</main>
+<footer><span id="status" role="status" aria-live="polite">Loading editor…</span><small id="credit">developed by Aron Scolaro - aronscolaro.com</small><span id="draft-status"></span></footer>
+<dialog id="replace-dialog"><h2>Save this automation?</h2><p>Your current graph has changes.</p><div class="dialog-actions"><button value="cancel">Cancel</button><button value="discard">Discard changes</button><button value="save" class="primary">Save…</button></div></dialog>
+</body></html>

@@ -1,0 +1,212 @@
+{
+  "file": "Visual Lua.qsys",
+  "title": "Room Status",
+  "nodes": [
+    {
+      "id": "Start",
+      "title": "UCI control",
+      "detail": "StartMeeting",
+      "x": 60.0,
+      "y": 138.0,
+      "width": 205.0,
+      "height": 75.0,
+      "color": "#1a7b77",
+      "pins": [
+        {
+          "id": "NodeOut",
+          "label": "Result",
+          "out": true
+        }
+      ]
+    },
+    {
+      "id": "Status",
+      "title": "UCI control",
+      "detail": "RoomStatus",
+      "x": 60.0,
+      "y": 266.0,
+      "width": 205.0,
+      "height": 75.0,
+      "color": "#1a7b77",
+      "pins": [
+        {
+          "id": "NodeOut",
+          "label": "Result",
+          "out": true
+        }
+      ]
+    },
+    {
+      "id": "Message",
+      "title": "Text",
+      "detail": "Meeting in progress",
+      "x": 60.0,
+      "y": 395.0,
+      "width": 205.0,
+      "height": 75.0,
+      "color": "#3a719c",
+      "pins": [
+        {
+          "id": "NodeOut",
+          "label": "Result",
+          "out": true
+        }
+      ]
+    },
+    {
+      "id": "SetStatus",
+      "title": "Set control",
+      "detail": "String",
+      "x": 350.0,
+      "y": 296.0,
+      "width": 205.0,
+      "height": 75.0,
+      "color": "#1a7b77",
+      "pins": [
+        {
+          "id": "In1",
+          "label": "Control",
+          "out": false
+        },
+        {
+          "id": "In2",
+          "label": "Value",
+          "out": false
+        },
+        {
+          "id": "NodeOut",
+          "label": "Statement",
+          "out": true
+        }
+      ]
+    },
+    {
+      "id": "WhenPressed",
+      "title": "When control changes",
+      "detail": "",
+      "x": 640.0,
+      "y": 138.0,
+      "width": 205.0,
+      "height": 75.0,
+      "color": "#1a7b77",
+      "pins": [
+        {
+          "id": "In1",
+          "label": "Control",
+          "out": false
+        },
+        {
+          "id": "In2",
+          "label": "Do",
+          "out": false
+        },
+        {
+          "id": "NodeOut",
+          "label": "Statement",
+          "out": true
+        }
+      ]
+    },
+    {
+      "id": "BuildPlugin",
+      "title": "Build Plugin",
+      "detail": "",
+      "x": 930.0,
+      "y": 138.0,
+      "width": 205.0,
+      "height": 75.0,
+      "color": "#225360",
+      "pins": [
+        {
+          "id": "Program",
+          "label": "Program",
+          "out": false
+        },
+        {
+          "id": "LiveCode",
+          "label": "Preview script",
+          "out": true
+        }
+      ]
+    },
+    {
+      "id": "PreviewPanel",
+      "title": "Room Status",
+      "detail": "",
+      "x": 930.0,
+      "y": 380.0,
+      "width": 205.0,
+      "height": 75.0,
+      "color": "#287474",
+      "pins": [
+        {
+          "id": "code",
+          "label": "code",
+          "out": false
+        }
+      ]
+    }
+  ],
+  "wires": [
+    [
+      [
+        "Start",
+        "NodeOut"
+      ],
+      [
+        "WhenPressed",
+        "In1"
+      ]
+    ],
+    [
+      [
+        "Status",
+        "NodeOut"
+      ],
+      [
+        "SetStatus",
+        "In1"
+      ]
+    ],
+    [
+      [
+        "Message",
+        "NodeOut"
+      ],
+      [
+        "SetStatus",
+        "In2"
+      ]
+    ],
+    [
+      [
+        "SetStatus",
+        "NodeOut"
+      ],
+      [
+        "WhenPressed",
+        "In2"
+      ]
+    ],
+    [
+      [
+        "WhenPressed",
+        "NodeOut"
+      ],
+      [
+        "BuildPlugin",
+        "Program"
+      ]
+    ],
+    [
+      [
+        "BuildPlugin",
+        "LiveCode"
+      ],
+      [
+        "PreviewPanel",
+        "code"
+      ]
+    ]
+  ]
+}

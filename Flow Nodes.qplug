@@ -1,0 +1,1972 @@
+-- Flow Nodes for Q-SYS
+local spec = {}
+local standaloneRuntime = [=[
+local developerCredit = "developed by Aron Scolaro - aronscolaro.com"
+-- Q-SYS design-time definitions shared by the editor and the generated plugin.
+local LIMIT = 8
+local SELECTOR, DISPLAY, PLAYER = "UCI Selector", "Display", "Generated"
+local PINS, TCP, DEMO = "Control Pins", "TCP Lines", "Simulator"
+local defaults = {
+    mode = PINS, host = "", port = 23, ending = "CR",
+    command = "INPUT {input}", query = "INPUT?", response = "INPUT={input}", poll = 5
+}
+local defaultRows = { { "Laptop", "HDMI 1" }, { "Wireless", "HDMI 2" } }
+local colors = {
+    ink = { 22, 34, 45 }, panel = { 33, 47, 62 }, field = { 47, 64, 80 },
+    text = { 244, 247, 250 }, dim = { 182, 199, 210 }, active = { 0, 137, 132 }
+}
+
+PluginInfo = {
+    Name = spec.name and ("Flow Nodes~Generated~" .. spec.name) or "Flow Nodes~Flow Node",
+    Id = spec.id or "9619fc34-da74-48a2-a998-19a1c2ce682c",
+    Version = spec.version or "1.0.0.0", BuildVersion = spec.version or "1.0.0.0",
+    Author = developerCredit,
+    Description = spec.name and "Source selection with confirmed display feedback." or
+        "Build a source selector and a display in the schematic, then generate a standalone Q-SYS plugin."
+}
+
+local function property(props, key, fallback)
+    local item = props and props[key]
+    if item and item.Value ~= nil then return item.Value end
+    return fallback
+end
+
+local function nodeRole(props)
+    if spec.name then return PLAYER end
+    return property(props, "Node Type", SELECTOR)
+end
+
+local deviceFields = {
+    { "mode", "Display Connection", "enum", { PINS, TCP, DEMO } },
+    { "host", "TCP Host", "string" }, { "port", "TCP Port", "integer", 1, 65535 },
+    { "ending", "Line Ending", "enum", { "CR", "LF", "CRLF" } },
+    { "command", "Select Command", "string" }, { "query", "Status Query", "string" },
+    { "response", "Input Reply", "string" }, { "poll", "Poll Seconds", "integer", 1, 300 }
+}
+
+function GetProperties()
+    local props = {}
+    if not spec.name then
+        props[#props + 1] = { Name = "Node Type", Type = "enum", Choices = { SELECTOR, DISPLAY }, Value = SELECTOR }
+    end
+    for _, f in ipairs(deviceFields) do
+        local p = { Name = f[2], Type = f[3], Value = (spec.device or defaults)[f[1]] }
+        if p.Type == "enum" then p.Choices = f[4] end
+        if p.Type == "integer" then p.Min, p.Max = f[4], f[5] end
+        props[#props + 1] = p
+    end
+    return props
+end
+
+function RectifyProperties(props)
+    local r = nodeRole(props)
+    local transport = property(props, "Display Connection", (spec.device or defaults).mode)
+    for _, f in ipairs(deviceFields) do
+        if props[f[2]] then props[f[2]].IsHidden = r == SELECTOR or (f[1] ~= "mode" and transport ~= TCP) end
+    end
+    return props
+end
+
+function GetPrettyName(props) return spec.name or nodeRole(props) end
+function GetColor(props) return nodeRole(props) == DISPLAY and { 80, 114, 146 } or colors.active end
+
+local function pages(r)
+    if r == DISPLAY then return { "Display" } end
+    if r == PLAYER then return { "UCI", "Display" } end
+    return { "UCI", "Sources", "Build" }
+end
+
+function GetPages(props)
+    local result = {}
+    for _, name in ipairs(pages(nodeRole(props))) do result[#result + 1] = { name = name } end
+    return result
+end
+
+local function definitions(r, mode)
+    local list, names = {}, {}
+    local function add(id, kind, fields, pin, pretty)
+        local c = { Name = id, ControlType = kind, Count = 1 }
+        for k, v in pairs(fields or {}) do c[k] = v end
+        if pin then c.UserPin, c.PinStyle = true, pin end
+        list[#list + 1], names[id] = c, pretty or id
+    end
+    local function input(id, value, pin, name)
+        add(id, "Text", { DefaultValue = value or "" }, pin, name)
+    end
+    local function output(id, pin, name)
+        add(id, "Indicator", { IndicatorType = "Text" }, pin, name)
+    end
+    local function trigger(id, pin, name)
+        add(id, "Button", { ButtonType = "Trigger" }, pin, name)
+    end
+    if r ~= DISPLAY then
+        local rows = spec.rows or defaultRows
+        for i = 1, LIMIT do
+            local row = rows[i] or {}
+            add("Source" .. i, "Button", { ButtonType = "Toggle" }, "Both", "UCI~Source " .. i)
+            if r == SELECTOR then
+                input("Label" .. i, row[1], nil, "Sources~Button label " .. i)
+                input("Value" .. i, row[2], nil, "Sources~Input value " .. i)
+            end
+        end
+        output("CurrentSource", "Output", "UCI~Active source")
+        output("SelectionStatus", "Output", "UCI~Selection status")
+        add("Timeout", "Knob", { ControlUnit = "Integer", Min = 1, Max = 60, DefaultValue = spec.timeout or 5 },
+            nil, "Settings~Confirmation timeout")
+    end
+    if r == SELECTOR then
+        output("Command", "Output", "Flow~Command")
+        input("ActiveInput", "", "Input", "Flow~Active Input")
+        input("PluginName", "Meeting Room Display")
+        trigger("Generate")
+        output("BuildStatus")
+        output("GeneratedCode")
+        input("BuildVersion", "0")
+    end
+    if r == DISPLAY then
+        input("Command", "", "Input", "Flow~Command")
+        output("ActiveInput", "Output", "Flow~Active Input")
+    end
+    if r ~= SELECTOR then
+        output("DeviceStatus", "Output", "Display~Connection status")
+        output("ActualInput", "Output", "Display~Active input value")
+        if mode == PINS then
+            output("DeviceCommand", "Output", "Device~Select input")
+            trigger("SendCommand", "Output", "Device~Send trigger")
+            input("DeviceFeedback", "", "Input", "Device~Reported input")
+            trigger("Report", "Input", "Device~Report trigger")
+        elseif mode == DEMO then
+            input("SimulatedInput", "HDMI 1", nil, "Simulator~Actual input")
+            add("IgnoreCommands", "Button", { ButtonType = "Toggle" }, nil, "Simulator~Ignore commands")
+        end
+    end
+    return list, names
+end
+
+function GetControls(props)
+    local list = definitions(nodeRole(props), property(props, "Display Connection", (spec.device or defaults).mode))
+    return list
+end
+
+function GetControlLayout(props)
+    local r = nodeRole(props)
+    local page = pages(r)[property(props, "page_index", 1)] or pages(r)[1]
+    local mode = property(props, "Display Connection", (spec.device or defaults).mode)
+    local _, names = definitions(r, mode)
+    local layout, graphics = {}, {}
+    for id, name in pairs(names) do layout[id] = { Style = "None", PrettyName = name } end
+    local function text(value, x, y, w, h, size, color)
+        graphics[#graphics + 1] = { Type = "Label", Text = value, Position = { x, y }, Size = { w, h },
+            FontSize = size or 14, Color = color or colors.text, HTextAlign = "Left", VTextAlign = "Center" }
+    end
+    local function widget(id, style, x, y, w, h, extra)
+        local item = { Style = style, PrettyName = names[id], Position = { x, y }, Size = { w, h },
+            Color = colors.field, TextColor = colors.text, FontSize = 15, CornerRadius = 5, Margin = 3 }
+        for k, v in pairs(extra or {}) do item[k] = v end
+        layout[id] = item
+    end
+    local function readout(id, x, y, w, h)
+        widget(id, "Text", x, y, w, h, { IsReadOnly = true, TextBoxStyle = "NoBackground", HTextAlign = "Left" })
+    end
+    local function button(id, label, x, y, w, h, toggle)
+        widget(id, "Button", x, y, w, h, { ButtonStyle = toggle and "Toggle" or "Trigger",
+            ButtonVisualStyle = "Flat", Legend = label, IsBold = true, Color = colors.active,
+            UnlinkOffColor = true, OffColor = colors.field })
+    end
+    local height = page == "Sources" and 510 or (page == "UCI" and 485 or 365)
+    graphics[1] = { Type = "GroupBox", Text = "", Position = { 0, 0 }, Size = { 620, height + 24 },
+        Fill = colors.ink, StrokeWidth = 0, ZOrder = -10 }
+    if page == "UCI" then
+        text("Video source", 22, 13, 565, 42, 26)
+        for i = 1, LIMIT do
+            local row = (spec.rows or defaultRows)[i] or {}
+            local x, y = 22 + ((i - 1) % 2) * 291, 68 + math.floor((i - 1) / 2) * 72
+            button("Source" .. i, row[1] ~= "" and row[1] or ("Source " .. i), x, y, 280, 60, true)
+        end
+        text("Active source", 22, 369, 155, 26, 14, colors.dim)
+        readout("CurrentSource", 178, 363, 410, 35)
+        readout("SelectionStatus", 22, 414, 570, 44)
+    elseif page == "Sources" then
+        text("Sources", 22, 12, 540, 41, 26)
+        text("Button label", 22, 62, 275, 23, 14, colors.dim)
+        text("Input value", 315, 62, 275, 23, 14, colors.dim)
+        for i = 1, LIMIT do
+            local y = 91 + (i - 1) * 39
+            widget("Label" .. i, "Text", 22, y, 279, 32)
+            widget("Value" .. i, "Text", 315, y, 279, 32)
+        end
+        text("Confirmation timeout (seconds)", 22, 417, 330, 33, 14, colors.dim)
+        widget("Timeout", "Text", 355, 417, 80, 33)
+        readout("SelectionStatus", 22, 458, 575, 38)
+    elseif page == "Build" then
+        text("Generate plugin", 22, 12, 550, 42, 26)
+        text("Plugin name", 22, 67, 300, 22, 14, colors.dim)
+        widget("PluginName", "Text", 22, 91, 365, 40)
+        button("Generate", "Generate Plugin", 400, 91, 195, 40)
+        readout("BuildStatus", 22, 143, 575, 60)
+        text("Generated Lua", 22, 214, 500, 24, 14, colors.dim)
+        widget("GeneratedCode", "Text", 22, 246, 575, 95,
+            { IsReadOnly = true, TextBoxStyle = "Normal", WordWrap = false, HTextAlign = "Left", FontSize = 11 })
+    else
+        text("Display", 22, 12, 540, 42, 26)
+        text(mode, 22, 64, 565, 25, 15, colors.dim)
+        readout("DeviceStatus", 22, 100, 575, 45)
+        text("Reported input", 22, 162, 165, 30, 14, colors.dim)
+        readout("ActualInput", 196, 157, 396, 40)
+        if mode == DEMO then
+            text("Simulated input", 22, 228, 272, 23, 14, colors.dim)
+            widget("SimulatedInput", "Text", 22, 257, 275, 41)
+            button("IgnoreCommands", "Ignore commands", 317, 257, 275, 41, true)
+        elseif mode == PINS then
+            text("Select input", 22, 225, 272, 23, 14, colors.dim)
+            text("Reported input", 315, 225, 272, 23, 14, colors.dim)
+            readout("DeviceCommand", 22, 255, 275, 41)
+            widget("DeviceFeedback", "Text", 315, 255, 275, 41)
+        else
+            text(property(props, "TCP Host", (spec.device or defaults).host), 22, 237, 570, 38, 16)
+        end
+        if r == PLAYER then
+            text("Confirmation timeout (seconds)", 22, 312, 327, 32, 14, colors.dim)
+            widget("Timeout", "Text", 354, 312, 80, 32)
+        end
+    end
+    text(developerCredit,22,height,575,19,11,colors.dim)
+    return layout, graphics
+end
+
+if Controls then
+    -- Keep timers and sockets alive for the lifetime of this instance.
+    FlowRuntime = {}
+    local rt, C = FlowRuntime, Controls
+    local role = nodeRole(Properties)
+    local device = {}
+    for _, f in ipairs(deviceFields) do
+        device[f[1]] = property(Properties, f[2], (spec.device or defaults)[f[1]])
+    end
+    local function timer(name, handler)
+        local t = Timer.New()
+        rt[name] = t
+        t.EventHandler = handler
+        return t
+    end
+    local function trim(s) return (tostring(s or ""):match("^%s*(.-)%s*$")) end
+    local function on(id, fn) C[id].EventHandler = fn end
+    local receiveReply, receiveCommand
+    local json
+    if role ~= PLAYER then json = require("rapidjson") end
+    local function decode(raw)
+        if not raw or #raw > 16384 then return end
+        local ok, msg = pcall(json.decode, raw)
+        if ok and type(msg) == "table" and msg.protocol == "FlowNodes/1" then return msg end
+    end
+
+    if role ~= SELECTOR then
+        local peer, buildAck, lastCommand = "", "", -1
+        local boot = tostring(Timer.Now()) .. "/" .. tostring({})
+        local actual, status, serial = "", "", 0
+        local selectedSequence, observedAfter = 0, 0
+        local selectDevice, refreshDevice
+        local function reply(kind)
+            if peer == "" then return end
+            serial = serial + 1
+            local msg = { protocol = "FlowNodes/1", session = peer, seq = serial, boot = boot,
+                actual = actual, status = status, build = buildAck, confirmed = observedAfter, kind = kind }
+            if kind == "build" or buildAck ~= "" then msg.device = device end
+            if role == PLAYER then receiveReply(msg) else C.ActiveInput.String = json.encode(msg) end
+        end
+        local function report(value, message)
+            actual, status = value or "", message or status
+            observedAfter = selectedSequence
+            C.ActualInput.String, C.DeviceStatus.String = actual, status
+            reply("state")
+        end
+        receiveCommand = function(msg)
+            if not msg or type(msg.session) ~= "string" or type(msg.seq) ~= "number" then return end
+            if msg.kind == "hello" and msg.session ~= peer then
+                peer, buildAck, lastCommand = msg.session, "", -1
+                selectedSequence, observedAfter = 0, 0
+            end
+            if msg.session ~= peer or msg.seq <= lastCommand then return end
+            lastCommand = msg.seq
+            if msg.kind == "hello" then
+                reply("state")
+            elseif msg.kind == "build" then
+                buildAck = tostring(msg.seq)
+                reply("build")
+            elseif msg.kind == "select" and type(msg.value) == "string" and #msg.value <= 128 then
+                selectedSequence = msg.seq
+                selectDevice(msg.value)
+            end
+        end
+
+        if device.mode == DEMO then
+            refreshDevice = function() report(trim(C.SimulatedInput.String), "Simulator") end
+            on("SimulatedInput", refreshDevice)
+            selectDevice = function(value)
+                if C.IgnoreCommands.Boolean then return end
+                C.SimulatedInput.String = value
+                refreshDevice()
+            end
+            refreshDevice()
+        elseif device.mode == PINS then
+            refreshDevice = function()
+                local value = trim(C.DeviceFeedback.String)
+                report(value, value == "" and "Waiting for device feedback" or "Control pin feedback")
+            end
+            on("DeviceFeedback", refreshDevice)
+            on("Report", refreshDevice)
+            selectDevice = function(value)
+                C.DeviceCommand.String = value
+                C.SendCommand:Trigger()
+            end
+            refreshDevice()
+        else
+            local eol = ({ CR = "\r", LF = "\n", CRLF = "\r\n" })[device.ending]
+            local mark = "{input}"
+            local function split(template)
+                local p = template:find(mark, 1, true)
+                if p and not template:find(mark, p + #mark, true) and not template:find("[\r\n]") then
+                    return template:sub(1, p - 1), template:sub(p + #mark)
+                end
+            end
+            local sendHead, sendTail = split(device.command)
+            local replyHead, replyTail = split(device.response)
+            local socket, connected, buffer, lastSeen, discardLine
+            local poll
+            local function write(line)
+                if not connected or not socket.IsConnected then return false end
+                local ok = pcall(socket.Write, socket, line .. eol)
+                if not ok then report("", "TCP write failed") end
+                return ok
+            end
+            refreshDevice = function()
+                if device.query ~= "" then write(device.query) end
+            end
+            selectDevice = function(value)
+                if not connected then report("", "Display offline") return end
+                if sendHead and write(sendHead .. value .. sendTail) then refreshDevice() end
+            end
+            local function readLine(line)
+                if #line <= #replyHead + #replyTail or line:sub(1, #replyHead) ~= replyHead then return end
+                if replyTail ~= "" and line:sub(-#replyTail) ~= replyTail then return end
+                local value = trim(line:sub(#replyHead + 1, #line - #replyTail))
+                if value ~= "" and #value <= 128 then
+                    lastSeen = Timer.Now()
+                    report(value, "TCP feedback")
+                end
+            end
+            if not sendHead or not replyHead or not eol or device.query:find("[\r\n]") then
+                report("", "Check the command and reply templates in Properties")
+            elseif trim(device.host) == "" then
+                report("", "Set TCP Host in Properties")
+            else
+                socket = TcpSocket.New()
+                rt.socket = socket
+                socket.ReconnectTimeout = 5
+                poll = timer("poll", function()
+                    if device.query ~= "" and lastSeen and Timer.Now() - lastSeen > device.poll * 3 then
+                        lastSeen = nil
+                        report("", "No recent display feedback")
+                    end
+                    refreshDevice()
+                end)
+                socket.EventHandler = function(s, event)
+                    if event == TcpSocket.Events.Connected then
+                        connected, buffer, lastSeen, discardLine = true, "", nil, false
+                        report("", "Connected, waiting for feedback")
+                        refreshDevice()
+                        if device.query ~= "" then poll:Start(device.poll) end
+                    elseif event == TcpSocket.Events.Data then
+                        while s.BufferLength > 0 do
+                            local chunk = s:Read(math.min(4096, s.BufferLength))
+                            if not chunk or chunk == "" then break end
+                            buffer = (buffer or "") .. chunk
+                            local p = buffer:find(eol, 1, true)
+                            while p do
+                                if not discardLine then readLine(buffer:sub(1, p - 1)) end
+                                discardLine = false
+                                buffer = buffer:sub(p + #eol)
+                                p = buffer:find(eol, 1, true)
+                            end
+                            if #buffer > 8192 then
+                                discardLine = true
+                                buffer = #eol > 1 and buffer:sub(1 - #eol) or ""
+                                report("", "Display reply exceeds the line limit")
+                            end
+                        end
+                    else
+                        connected, buffer, lastSeen = false, "", nil
+                        poll:Stop()
+                        report("", "Display offline")
+                    end
+                end
+                report("", "Connecting to display")
+                local ok = pcall(socket.Connect, socket, trim(device.host), device.port)
+                if not ok then report("", "Could not start the TCP connection") end
+            end
+        end
+        if role == DISPLAY then
+            C.ActiveInput.String = ""
+            on("Command", function(c) receiveCommand(decode(c.String)) end)
+        end
+    end
+
+    if role ~= DISPLAY then
+        local session = tostring(os.time()) .. "/" .. tostring(Timer.Now()) .. "/" .. tostring({})
+        local sequence, lastReply, lastSent = 0, nil, 0
+        local displayBoot, lastSequence = nil, -1
+        local pending, missed, buildRequest = nil, nil, nil
+        local lastActual, displayStatus = "", ""
+        local note, rows, rowErrors, invalid = "", {}, {}, nil
+        local confirmTimer, buildTimer
+        local function send(kind, value)
+            sequence, lastSent = sequence + 1, Timer.Now()
+            local msg = { protocol = "FlowNodes/1", kind = kind, session = session, seq = sequence, value = value }
+            if role == PLAYER then receiveCommand(msg) else C.Command.String = json.encode(msg) end
+        end
+        local function render()
+            local label
+            for i = 1, LIMIT do
+                local row, b = rows[i], C["Source" .. i]
+                local valid = row and row[1] ~= "" and row[2] ~= "" and not rowErrors[i]
+                b.Legend = row and row[1] or ""
+                b.IsInvisible = not row or row[1] == "" or row[2] == ""
+                b.IsDisabled = not valid or not lastReply
+                b.Boolean = valid and lastActual ~= "" and row[2] == lastActual or false
+                if b.Boolean then label = row[1] end
+            end
+            C.CurrentSource.String = label or (lastActual ~= "" and lastActual or "Unknown")
+            local status = invalid or note
+            if status == "" then status = pending and ("Waiting for " .. pending[1]) or displayStatus end
+            C.SelectionStatus.String = status ~= "" and status or "Waiting for display node"
+        end
+        local function readRows()
+            rows, rowErrors, invalid = {}, {}, nil
+            local values = {}
+            for i = 1, LIMIT do
+                local original = (spec.rows or {})[i] or {}
+                local label, value
+                if role == SELECTOR then
+                    label, value = trim(C["Label" .. i].String), trim(C["Value" .. i].String)
+                else
+                    label, value = original[1] or "", original[2] or ""
+                end
+                rows[i] = { label, value }
+                if label ~= "" or value ~= "" then
+                    if label == "" or value == "" then
+                        rowErrors[i] = "Complete both fields on row " .. i
+                    elseif #value > 128 or #label > 80 or value:find("[%c]") or label:find("[%c]") then
+                        rowErrors[i] = "Check the label and input value on row " .. i
+                    elseif values[value] then
+                        rowErrors[i] = "Duplicate input value on row " .. i
+                        rowErrors[values[value]] = rowErrors[i]
+                    end
+                    invalid = invalid or rowErrors[i]
+                    values[value] = values[value] or i
+                end
+            end
+            if not next(values) then invalid = "Add a source label and input value" end
+            render()
+        end
+        local function cancelPending()
+            pending = nil
+            confirmTimer:Stop()
+        end
+        confirmTimer = timer("confirmation", function()
+            confirmTimer:Stop()
+            if pending then note, missed, pending = "No confirmation for " .. pending[1], pending, nil end
+            render()
+        end)
+        local function choose(i)
+            local row = rows[i]
+            if rowErrors[i] or not lastReply or not row or row[1] == "" or row[2] == "" then render() return end
+            note, missed, pending = "", nil, { row[1], row[2], sequence + 1, i }
+            confirmTimer:Stop()
+            confirmTimer:Start(math.max(1, math.min(60, C.Timeout.Value)))
+            render()
+            send("select", row[2])
+        end
+
+        receiveReply = function(msg)
+            if not msg or msg.session ~= session or type(msg.seq) ~= "number" or type(msg.boot) ~= "string" then return end
+            if displayBoot == msg.boot and msg.seq <= lastSequence then return end
+            if displayBoot and displayBoot ~= msg.boot then
+                cancelPending()
+                missed, note = nil, ""
+            end
+            displayBoot, lastReply, lastSequence = msg.boot, Timer.Now(), msg.seq
+            lastActual, displayStatus = msg.actual or "", msg.status or ""
+            -- A heartbeat carries the last observed input. Only a device observation acknowledges a new request.
+            if pending and msg.confirmed == pending[3] and lastActual == pending[2] then
+                note = ""
+                cancelPending()
+            elseif missed and msg.confirmed == missed[3] and lastActual == missed[2] then
+                note, missed = "", nil
+            end
+            render()
+            if buildRequest and msg.build == buildRequest.token and type(msg.device) == "table" then
+                local request = buildRequest
+                buildRequest = nil
+                buildTimer:Stop()
+                local ok, err = pcall(saveExport, C, request, msg.device)
+                if not ok then C.BuildStatus.String = "Export failed: " .. tostring(err) end
+            end
+        end
+        for i = 1, LIMIT do
+            on("Source" .. i, function() choose(i) end)
+            if role == SELECTOR then
+                local function edit()
+                    if pending and pending[4] == i then cancelPending() end
+                    note, missed = "", nil
+                    readRows()
+                end
+                on("Label" .. i, edit)
+                on("Value" .. i, edit)
+            end
+        end
+        if role == SELECTOR then
+            C.Command.String, C.GeneratedCode.String = "", ""
+            C.BuildStatus.String = "Connect both flow pins, then generate the plugin."
+            on("ActiveInput", function(c) receiveReply(decode(c.String)) end)
+            buildTimer = timer("build", function()
+                buildTimer:Stop()
+                buildRequest = nil
+                C.BuildStatus.String = "Display did not reply. Check both flow connections."
+            end)
+            on("Generate", function()
+                if buildRequest then return end
+                if pending then C.BuildStatus.String = "Wait for the current selection to finish." return end
+                if invalid then C.BuildStatus.String = invalid return end
+                local title = trim(C.PluginName.String)
+                if title == "" or #title > 80 or title:find("[%c~]") then
+                    C.BuildStatus.String = "Enter a plugin name of 1 to 80 characters without ~ or line breaks."
+                    return
+                end
+                if not lastReply then C.BuildStatus.String = "Connect both flow pins before generating." return end
+                C.GeneratedCode.String = ""
+                C.BuildStatus.String = "Reading the connected display"
+                buildRequest = { token = tostring(sequence + 1), name = title, rows = rows, timeout = C.Timeout.Value }
+                buildTimer:Start(4)
+                send("build")
+            end)
+        end
+        readRows()
+        send("hello")
+        local heartbeat = timer("heartbeat", function()
+            local now = Timer.Now()
+            if lastReply and now - lastReply > 10 then
+                lastReply, lastActual, displayStatus, lastSequence = nil, "", "Display node disconnected", -1
+                cancelPending()
+                note = ""
+                render()
+            end
+            if not buildRequest and now - lastSent >= 1 then send("hello") end
+        end)
+        heartbeat:Start(3)
+    end
+end
+]=]
+local developerCredit = "developed by Aron Scolaro - aronscolaro.com"
+local generatedUI = [=[
+-- Embedded in an exported plugin. title and widgets are private to its design-time helpers.
+function GetPrettyName() return title end
+function GetColor() return { 40, 116, 116 } end
+function GetPages() return { { name = "UCI" } } end
+function GetControls()
+    local list = {}
+    for _, w in ipairs(widgets) do
+        local c = { Name = w.id, Count = 1 }
+        if w.style == "Button" then
+            c.ControlType, c.ButtonType = "Button", w.subtype
+        elseif w.style == "Fader" or w.style == "Knob" then
+            c.ControlType = "Knob"
+            c.ControlUnit = w.style == "Knob" and "Integer" or "Float"
+            c.Min, c.Max, c.DefaultValue = w.min, w.max, math.min(w.max, math.max(w.min, 0))
+        elseif w.subtype == "input" then
+            c.ControlType, c.DefaultValue = "Text", ""
+        else
+            c.ControlType, c.IndicatorType = "Indicator", w.subtype
+        end
+        if w.pin ~= "None" then c.UserPin, c.PinStyle = true, w.pin end
+        list[#list + 1] = c
+    end
+    return list
+end
+
+function GetControlLayout()
+    local height = 89 + math.ceil(#widgets / 2) * 93
+    local graphics = {
+        { Type = "GroupBox", Text = "", Position = {0,0}, Size = {600,height},
+            Fill = {26,38,49}, StrokeWidth = 0, ZOrder = -10 },
+        { Type = "Label", Text = title, Position = {18,12}, Size = {560,36}, FontSize = 23,
+            Color = {245,247,248}, HTextAlign = "Left" },
+        { Type = "Label", Text = PluginInfo.Author, Position = {18,height-23}, Size = {560,18}, FontSize = 11,
+            Color = {199,213,220}, HTextAlign = "Left" }
+    }
+    local layout = {}
+    for i, w in ipairs(widgets) do
+        local x, y = 18 + ((i-1) % 2)*286, 58 + math.floor((i-1)/2)*93
+        local item = { PrettyName = "UCI~" .. w.label, Style = w.style, Position = {x,y+24},
+            Size = {270,47}, FontSize = 16, Color = {39,109,116}, TextColor = {245,247,248} }
+        if w.style == "Button" then
+            item.Legend, item.ButtonStyle = w.label, w.subtype
+            item.ButtonVisualStyle, item.CornerRadius = "Flat", 5
+        else
+            graphics[#graphics+1] = { Type = "Label", Text = w.label, Position = {x,y}, Size = {270,22},
+                FontSize = 13, Color = {199,213,220}, HTextAlign = "Left" }
+            if w.style == "Text" then item.IsReadOnly = w.subtype == "Text" end
+            if w.style == "Knob" or w.style == "Led" then item.Size = {46,46} end
+            if w.style == "ListBox" then item.Size = {270,62} end
+        end
+        layout[w.id] = item
+    end
+    return layout, graphics
+end
+]=]
+local previewAdapter = [=[
+do
+    local controlsForPanel, layoutForPanel = GetControls, GetControlLayout
+    function GetControls(props)
+        local list = controlsForPanel(props)
+        for _, item in ipairs(list) do assert(item.Name ~= "code", "Preview requires a free control ID named code.") end
+        list[#list+1] = { Name="code", ControlType="Text", UserPin=true, PinStyle="Input", Count=1 }
+        return list
+    end
+    function GetControlLayout(props)
+        local layout, graphics = layoutForPanel(props)
+        layout.code = { Style="None", PrettyName="code" }
+        return layout, graphics
+    end
+end
+]=]
+-- The installer embeds its own standalone runtime. The output runs without the authoring plugin.
+local function luaLiteral(value)
+    if type(value) == "string" then return string.format("%q", value) end
+    if type(value) == "boolean" or type(value) == "number" then return tostring(value) end
+    local parts = {}
+    local keys = {}
+    for k in pairs(value) do keys[#keys + 1] = k end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+        parts[#parts + 1] = "[" .. luaLiteral(k) .. "]=" .. luaLiteral(value[k])
+    end
+    return "{" .. table.concat(parts, ",") .. "}"
+end
+
+local function pluginId(name)
+    -- A name identifies a generated plugin across revisions and on different workstations.
+    local words = {}
+    for salt = 1, 4 do
+        local hash = 2166136261
+        local input = "Flow Nodes/" .. salt .. "/" .. name
+        for i = 1, #input do hash = ((hash ~ input:byte(i)) * 16777619) & 0xffffffff end
+        words[salt] = string.format("%08x", hash)
+    end
+    local hex = table.concat(words)
+    return string.format("%s-%s-8%s-a%s-%s", hex:sub(1, 8), hex:sub(9, 12), hex:sub(14, 16),
+        hex:sub(18, 20), hex:sub(21, 32))
+end
+
+local function writeCompiled(controls, title, revision, code, revisionKey)
+    controls.GeneratedCode.String = code
+    controls[revisionKey or "BuildVersion"].String = tostring(revision)
+    local safe = title:gsub("[^a-zA-Z0-9 _-]", "_"):sub(1, 60)
+    local instance = pluginId(tostring(os.time()) .. "/" .. tostring(Timer.Now()) .. "/" .. tostring({}))
+    local prefix = "media/Flow Nodes/" .. safe .. "-r" .. revision .. "-" .. instance:sub(1, 8)
+    local function writeFile()
+        if not dir.get("media/Flow Nodes") then dir.create("media/Flow Nodes") end
+        local path = prefix .. ".qplug"
+        local count = 1
+        while true do
+            local previous = io.open(path, "rb")
+            if not previous then break end
+            previous:close()
+            count = count + 1
+            path = prefix .. "-" .. count .. ".qplug"
+        end
+        local file, err = io.open(path, "wb")
+        if not file then return nil, err end
+        local writeOK, written, writeError = pcall(file.write, file, code)
+        local closeOK, closed, closeError = pcall(file.close, file)
+        if not writeOK or not written or not closeOK or not closed then
+            pcall(os.remove, path)
+            return nil, writeError or closeError
+        end
+        return path
+    end
+    local ok, path = pcall(writeFile)
+    if ok and path then
+        controls.BuildStatus.String = "Saved " .. path
+    else
+        controls.BuildStatus.String = "Lua ready. Copy Generated Lua into a UTF-8 .qplug file (media unavailable)."
+    end
+end
+
+local function saveExport(controls, request, device)
+    local title = request.name
+    local revision = (tonumber(controls.BuildVersion.String) or 0) + 1
+    local id = pluginId(title)
+    local record = { name = title, id = id, version = "1.0." .. revision .. ".0",
+        rows = request.rows, device = device, timeout = request.timeout }
+    local code = "-- Generated by Flow Nodes\nlocal spec = " .. luaLiteral(record)
+        .. "\nlocal saveExport\n" .. standaloneRuntime
+    writeCompiled(controls, title, revision, code)
+end
+
+-- Each operation declares the pins and inspector properties used by both the schematic and compiler.
+local categories, catalog, operations = {}, {}, {}
+local function group(name)
+    categories[#categories + 1] = name
+    operations[name] = {}
+    return function(nameOfNode, kind, ports, fields, help)
+        catalog[nameOfNode] = { name = nameOfNode, group = name, kind = kind, ports = ports, fields = fields, help = help }
+        table.insert(operations[name], nameOfNode)
+    end
+end
+
+local fields = {
+    ["Display ID"] = { "string", "Status" }, ["Message"] = { "string", "Ready" },
+    ["Control ID"] = { "string", "Button" }, ["Caption"] = { "string", "" },
+    ["Widget"] = { "enum", "Trigger button", { "Trigger button", "Toggle button", "Momentary button",
+        "Fader", "Integer knob", "Text input", "Combo box", "List box", "Text display", "LED" } },
+    ["Pin direction"] = { "enum", "Automatic", { "Automatic", "Both", "Input", "Output", "None" } },
+    ["Minimum"] = { "double", 0 }, ["Maximum"] = { "double", 100 },
+    ["Panel order"] = { "integer", 0, 0, 65535 },
+    ["Control field"] = { "enum", "String", { "String", "Value", "Boolean", "Position", "Legend", "Choices",
+        "Color", "IsDisabled", "IsInvisible", "IsIndeterminate" } },
+    ["Text"] = { "string", "" }, ["Number literal"] = { "string", "1" },
+    ["Boolean value"] = { "enum", "True", { "True", "False" } }, ["Bytes in hex"] = { "string", "0D 0A" },
+    ["Identifier"] = { "string", "value" }, ["Member name"] = { "string", "Value" },
+    ["Identifiers"] = { "string", "value" }, ["Parameters"] = { "string", "" },
+    ["Function name"] = { "string", "handle" }, ["API name"] = { "string", "print" },
+    ["API preset"] = { "enum", "Custom", { "Custom", "print", "require", "string.format", "table.insert", "Timer.New",
+        "Timer.CallAfter", "Component.New", "TcpSocket.New", "UdpSocket.New", "HttpClient.Download", "HttpClient.Upload",
+        "NamedControl.GetValue", "NamedControl.SetValue", "NamedControl.GetString", "NamedControl.SetString", "NamedControl.Trigger" } },
+    ["Method name"] = { "string", "Start" }, ["Component name"] = { "string", "MyComponent" },
+    ["Binary operator"] = { "enum", "+", { "+", "-", "*", "/", "//", "%", "^", "..", "==", "~=", "<", "<=",
+        ">", ">=", "and", "or", "&", "|", "~", "<<", ">>" } },
+    ["Unary operator"] = { "enum", "not", { "not", "-", "#", "~" } },
+    ["Label name"] = { "string", "again" }
+}
+local q = group("Q-SYS")
+q("UCI control", "control", {}, {"Control ID","Caption","Widget","Pin direction","Minimum","Maximum","Panel order"},
+    "Adds a native control to the generated plugin. Wire it to an event, a reader, a writer or the builder's Interface pin.")
+q("When control changes", "statement", {{"Control","value"},{"Do","statement"}}, {},
+    "Runs Do when the control fires or changes. Use a Name node called control to access the callback argument.")
+q("Read control", "value", {{"Control","value"}}, {"Control field"}, "Reads a property of a Q-SYS control.")
+q("Set control", "statement", {{"Control","value"},{"Value","value"}}, {"Control field"}, "Writes a value to a Q-SYS control.")
+q("After delay", "statement", {{"Seconds","value"},{"Do","statement"}}, {}, "Connect a Number or numeric expression to Seconds. Do runs once after that interval.")
+q("Named component", "value", {}, {"Component name"}, "Gets a named component from the current design with Component.New.")
+
+q("On button press", "statement", {{"Do","statement",true}}, {"Control ID","Caption","Panel order"},
+    "Creates a UCI button. Its Do connection runs every time the button is pressed.")
+q("Show message", "statement", {{"Text","value",true}}, {"Display ID","Caption","Message","Panel order"},
+    "Creates a UCI readout. When this action runs, it shows Message or the value wired to Text.")
+
+local v = group("Values")
+v("Text", "value", {}, {"Text"}, "A literal string. The compiler quotes it for Lua.")
+v("Number", "value", {}, {"Number literal"}, "A decimal or hexadecimal Lua number.")
+v("Boolean", "value", {}, {"Boolean value"}, "A true or false value.")
+v("Nil", "value", {}, {}, "The Lua nil value.")
+v("Bytes", "value", {}, {"Bytes in hex"}, "A binary string. Enter byte pairs, such as 02 41 0D.")
+v("Name", "reference", {}, {"Identifier"}, "Reads a variable or supplies the destination for an assignment.")
+v("List", "list", {{"First","values"},{"Then","values"}}, {}, "Joins values in order. Chain List nodes for any number of items or assignment targets.")
+v("Single result", "value", {{"Expression","value"}}, {}, "Keeps the first result from a function call or varargs.")
+
+local mathNodes = group("Logic and math")
+mathNodes("Binary operation", "value", {{"Left","value"},{"Right","value"}}, {"Binary operator"},
+    "Combines two expressions with a Lua arithmetic, logical, comparison, concatenation or bitwise operator.")
+mathNodes("Unary operation", "value", {{"Operand","value"}}, {"Unary operator"}, "Applies a Lua unary operator to one expression.")
+
+local data = group("Variables and tables")
+data("Local variables", "statement", {{"Initial values","values",true}}, {"Identifiers"}, "Declares one or more locals. Separate names with commas.")
+data("Assign", "statement", {{"Targets","targets"},{"Values","values"}}, {}, "Assigns one or more values in parallel. Use Name, Member or Index for the targets.")
+data("Member", "reference", {{"Object","value"}}, {"Member name"}, "Reads or addresses a named field on a table or native object.")
+data("Index", "reference", {{"Object","value"},{"Key","value"}}, {}, "Reads or addresses a field using a computed key.")
+data("Table", "value", {{"Entries","fields",true}}, {}, "Creates a table. Wire values, keyed entries or a chain of Table entries.")
+data("Keyed entry", "entry", {{"Key","value"},{"Value","value"}}, {}, "Adds an explicit key and value to a table constructor.")
+data("Table entries", "fields", {{"First","fields"},{"Then","fields"}}, {}, "Joins constructor entries in order. A final call or vararg can expand to multiple entries.")
+
+local f = group("Functions")
+f("Call API", "call", {{"Arguments","values",true}}, {"API preset","API name"}, "Choose a common API or enter a Lua or Q-SYS function name. Wire a List when it takes several arguments.")
+f("Call function", "call", {{"Function","value"},{"Arguments","values",true}}, {}, "Calls a function obtained from another node, including a closure.")
+f("Call method", "call", {{"Object","value"},{"Arguments","values",true}}, {"Method name"}, "Calls a method and supplies its receiver, as in socket:Write(data).")
+f("Function value", "value", {{"Body","statement",true}}, {"Parameters"}, "Creates an anonymous function that can capture locals. Parameters may end in ...")
+f("Local function", "statement", {{"Body","statement",true}}, {"Function name","Parameters"}, "Declares a local function, including recursive functions.")
+f("Define function", "statement", {{"Body","statement",true}}, {"Function name","Parameters"}, "Defines a function by name, dotted path or method. Use it for Designer callbacks too.")
+f("Return", "statement", {{"Results","values",true}}, {}, "Returns zero or more results from the enclosing function.")
+f("Varargs", "value", {}, {}, "Expands ... in a variadic function or in the top-level chunk.")
+
+local flow = group("Program flow")
+flow("Sequence", "statement", {{"First","statement"},{"Then","statement"}}, {}, "Runs two statements in order. Chain Sequence nodes for longer programs.")
+flow("If", "statement", {{"Condition","value"},{"Then","statement",true},{"Else","statement",true}}, {}, "Chooses a branch. Wire another If into Else for additional conditions.")
+flow("While", "statement", {{"Condition","value"},{"Body","statement",true}}, {}, "Repeats while the condition is true.")
+flow("Repeat until", "statement", {{"Body","statement",true},{"Condition","value"}}, {}, "Runs the body before testing the condition. Its locals are visible to the test.")
+flow("For range", "statement", {{"From","value"},{"To","value"},{"Step","value",true},{"Body","statement",true}}, {"Identifier"}, "Iterates over a numeric range. Step defaults to one.")
+flow("For each", "statement", {{"Iterator values","values"},{"Body","statement",true}}, {"Identifiers"}, "A generic for loop. For example, wire a call to pairs as the iterator.")
+flow("Scope", "statement", {{"Body","statement",true}}, {}, "Creates a lexical do ... end scope for local declarations.")
+flow("Break", "statement", {}, {}, "Exits the nearest enclosing loop.")
+flow("Label", "statement", {}, {"Label name"}, "Marks a Lua jump target inside the current function.")
+flow("Go to", "statement", {}, {"Label name"}, "Jumps to a visible label in the current function.")
+
+local function fieldValue(node, key)
+    local value = node.fields and node.fields[key]
+    if value == nil then return fields[key][2] end
+    return value
+end
+
+-- Reject only results whose type is known. Names, calls, member access and other
+-- dynamic expressions can still return any Lua value, including native objects.
+local literalTypes = {
+    Text="string", Bytes="string", Number="number", Boolean="boolean", Nil="nil",
+    ["UCI control"]="object", ["Named component"]="object", Table="object", ["Function value"]="function"
+}
+local controlInputs = {["When control changes"]=true, ["Read control"]=true, ["Set control"]=true}
+local function connectionIssue(op, index, source)
+    if index ~= 1 then return nil end
+    local kind = literalTypes[source.op]
+    if op == "After delay" then
+        if kind and kind ~= "number" then
+            return "Seconds needs a number. Connect Number or a numeric expression."
+        elseif source.op == "Number" and (tonumber(fieldValue(source,"Number literal")) or 0) < 0 then
+            return "Seconds must be zero or greater."
+        end
+    elseif controlInputs[op] and kind and kind ~= "object" then
+        return "Control needs a UCI control or an expression that returns a control."
+    end
+end
+
+-- Compile connected visual syntax directly to a standalone Lua chunk.
+local keywords = {}
+for word in ("and break do else elseif end false for function goto if in local nil not or repeat return then true until while"):gmatch("%S+") do
+    keywords[word] = true
+end
+local function trimVisual(s) return tostring(s or ""):match("^%s*(.-)%s*$") end
+local function fail(message) error(message, 0) end
+local function identifier(value, where)
+    local s = trimVisual(value)
+    if not s:match("^[A-Za-z_][A-Za-z0-9_]*$") or keywords[s] then
+        fail(where .. " needs a Lua identifier. Received " .. string.format("%q", s) .. ".")
+    end
+    return s
+end
+local function qualified(value, where, allowMethod)
+    local s, path, hasMethod = trimVisual(value), {}, false
+    for piece, separator in (s .. "."):gmatch("([^.:]*)([.:])") do
+        if hasMethod and separator == ":" then fail(where .. " has an invalid method name.") end
+        path[#path+1] = identifier(piece, where) .. separator
+        if separator == ":" then hasMethod = true end
+    end
+    local result = table.concat(path):sub(1, -2)
+    if result ~= s or s == "" or (hasMethod and (not allowMethod or not s:match(":[^.]+$"))) then
+        fail(where .. " needs a dotted function name" .. (allowMethod and " or a method name." or "."))
+    end
+    return result
+end
+local function names(value, where, parameters)
+    local result, variadic = {}, false
+    if parameters and trimVisual(value) == "" then return "", false end
+    for part in (tostring(value) .. ","):gmatch("([^,]*),") do
+        local name = trimVisual(part)
+        if variadic then fail(where .. " requires ... to be the last parameter.") end
+        if parameters and name == "..." then variadic = true else name = identifier(name, where) end
+        result[#result+1] = name
+    end
+    return table.concat(result, ", "), variadic
+end
+local widgetKinds = {
+    ["Trigger button"] = {"Button","Trigger"}, ["Toggle button"] = {"Button","Toggle"},
+    ["Momentary button"] = {"Button","Momentary"}, ["Fader"] = {"Fader",""},
+    ["Integer knob"] = {"Knob",""}, ["Text input"] = {"Text","input"},
+    ["Combo box"] = {"ComboBox","input"}, ["List box"] = {"ListBox","input"},
+    ["Text display"] = {"Text","Text"}, ["LED"] = {"Led","Led"}
+}
+local function isValue(kind)
+    return kind == "value" or kind == "reference" or kind == "call" or kind == "control"
+end
+local function accepts(want, kind)
+    if want == "statement" then return kind == "statement" or kind == "call" end
+    if want == "targets" then return kind == "list" or kind == "reference" or kind == "control" end
+    if want == "fields" then return isValue(kind) or kind == "fields" or kind == "entry" end
+    if want == "interface" then return kind == "control" or kind == "list" end
+    return isValue(kind) or (want == "values" and kind == "list")
+end
+local function indent(code)
+    if code == "" then return "" end
+    return "    " .. code:gsub("\n", "\n    ") .. "\n"
+end
+local function section(head, body, tail) return head .. "\n" .. indent(body) .. (tail or "end") end
+local function quoted(value)
+    -- Keep every literal on one physical line, including after pretty-print indentation.
+    return string.format("%q", value):gsub("\\\n", "\\n")
+end
+local function enumValue(node, key)
+    local value = fieldValue(node, key)
+    for _, v in ipairs(fields[key][3]) do if v == value then return value end end
+    fail(node.op .. " has an unknown " .. key .. ".")
+end
+
+local function compileVisual(graph, roots, rawTitle, revision, previewPanel, checkpoint)
+    local title = trimVisual(rawTitle)
+    if title == "" or title:find("[%c~]") then fail("Enter a plugin name without control characters or ~.") end
+    local active, visited, widgets, owners = {}, {}, {}, {}
+    local visitedCount, ticks = 0, 0
+    local uses, queue, cache = {}, {}, {}
+    local function tick()
+        ticks = ticks + 1
+        if checkpoint and ticks % 32 == 0 then checkpoint() end
+    end
+    local function reference(id)
+        if not id or id == "" then return end
+        if not uses[id] then queue[#queue+1] = id end
+        uses[id] = (uses[id] or 0) + 1
+    end
+    for _, id in pairs(roots) do reference(id) end
+    while #queue > 0 do
+        local node = graph[table.remove(queue)]
+        if node then for _, id in pairs(node.inputs or {}) do reference(id) end end
+        tick()
+    end
+    local function register(key, n, widgetType, idField)
+        local id = trimVisual(fieldValue(n,idField or "Control ID"))
+        if id == "" or id:find("%c") then fail("UCI control needs a stable Control ID.") end
+        if owners[id] and owners[id] ~= key then fail("Two UCI control nodes use ID '" .. id .. "'. Give each a different ID or wire the same node twice.") end
+        if not owners[id] then
+            local label = trimVisual(fieldValue(n,"Caption"))
+            local w = widgetKinds[widgetType or enumValue(n,"Widget")]
+            local pin = enumValue(n,"Pin direction")
+            local lo, hi = tonumber(fieldValue(n,"Minimum")), tonumber(fieldValue(n,"Maximum"))
+            if w[1] == "Fader" or w[1] == "Knob" then
+                if not lo or not hi or not (lo < hi) or math.abs(lo) == math.huge or math.abs(hi) == math.huge then
+                    fail("UCI control '" .. id .. "' needs Minimum below Maximum.")
+                end
+                local bound = w[1] == "Knob" and 999999999 or 1000000000
+                if lo < -bound or hi > bound then fail("Range exceeds the Q-SYS control limits for '" .. id .. "'.") end
+                if w[1] == "Knob" and (lo%1 ~= 0 or hi%1 ~= 0) then fail("Integer knob bounds must be whole numbers.") end
+            end
+            if pin == "Automatic" then pin = (w[2] == "Text" or w[1] == "Led") and "Output" or "Both" end
+            owners[id] = key
+            widgets[#widgets+1] = {id=id, label=label ~= "" and label or id, style=w[1], subtype=w[2],
+                pin=pin, min=lo, max=hi, order=tonumber(fieldValue(n,"Panel order")) or 0}
+        end
+        return "Controls[" .. quoted(id) .. "]"
+    end
+
+    local emit
+    emit = function(key, want, ctx, inlet)
+        local n = graph[key]
+        if not n then fail(inlet .. " has no responding node. Check its wire and run in Emulate or Run mode.") end
+        local op, d = n.op, catalog[n.op]
+        if not d then fail(inlet .. " received an unknown node.") end
+        if active[key] then fail("Wire cycle at " .. op .. " → " .. inlet .. ". Use a loop node for repetition.") end
+        if not accepts(want, d.kind) then fail(inlet .. " expects " .. want .. " but received " .. op .. " (" .. d.kind .. ").") end
+        tick()
+        local shape = want .. (ctx.loop and "/loop" or "") .. (ctx.vararg and "/vararg" or "")
+        if cache[key] and cache[key][shape] then
+            local expanded = cache[key][shape]
+            if #expanded > 1024 * 1024 then
+                fail(op .. " repeats over 1 MiB of generated Lua at " .. inlet .. ". Store the result in a local or call a function.")
+            end
+            return expanded
+        end
+        if not visited[key] then visited[key], visitedCount = true, visitedCount + 1 end
+        active[key] = true
+        local function f(name) return fieldValue(n, name) end
+        local function arg(i, expect, inner)
+            local p, source = d.ports[i], (n.inputs or {})["In" .. i]
+            if not source or source == "" then
+                if p[3] then return "" end
+                fail(op .. " → " .. p[1] .. " needs a wire (" .. (expect or p[2]) .. ").")
+            end
+            local problem = graph[source] and connectionIssue(op,i,graph[source])
+            if problem then fail(op .. " → " .. problem) end
+            return emit(source, expect or p[2], inner or ctx, op .. " → " .. p[1])
+        end
+        local function fn(head, variadic) return section(head, arg(1, nil, {vararg=variadic, loop=false})) end
+        local loop = {vararg=ctx.vararg, loop=true}
+        local code
+        if op == "UCI control" then code = register(key,n)
+        elseif op == "On button press" then
+            local button = register(key,n,"Trigger button")
+            code = section("(" .. button .. ").EventHandler = function(control)", arg(1,nil,{vararg=false,loop=false}))
+        elseif op == "Show message" then
+            local display, value = register(key,n,"Text display","Display ID"), arg(1)
+            code = "(" .. display .. ").String = " .. (value == "" and quoted(f("Message")) or "tostring(" .. value .. ")")
+        elseif op == "Text" then code = quoted(f("Text"))
+        elseif op == "Bytes" then
+            local hex = f("Bytes in hex"):gsub("%s+","")
+            if #hex%2 ~= 0 or hex:find("[^%x]") then fail("Bytes needs complete hexadecimal pairs.") end
+            code = '"' .. hex:gsub("%x%x", function(pair) return "\\x" .. pair end) .. '"'
+        elseif op == "Number" then
+            local literal = trimVisual(f("Number literal"))
+            if not tonumber(literal) or literal:find("[^%xXxPp.+%-]") then fail("Number needs a Lua numeric literal.") end
+            local sign = literal:sub(1,1)
+            if sign == "+" then literal = literal:sub(2) elseif sign == "-" then literal = "(" .. literal .. ")" end
+            code = literal
+        elseif op == "Boolean" then code = enumValue(n,"Boolean value") == "True" and "true" or "false"
+        elseif op == "Nil" then code = "nil"
+        elseif op == "Name" then code = identifier(f("Identifier"), op)
+        elseif op == "Varargs" then
+            if not ctx.vararg then fail("Varargs needs a function whose Parameters end in ...") end
+            code = "..."
+        elseif op == "Single result" then code = "(" .. arg(1) .. ")"
+        elseif op == "List" then code = arg(1,want) .. ", " .. arg(2,want)
+        elseif op == "Binary operation" then code = "(" .. arg(1) .. " " .. enumValue(n,"Binary operator") .. " " .. arg(2) .. ")"
+        elseif op == "Unary operation" then code = "(" .. enumValue(n,"Unary operator") .. " " .. arg(1) .. ")"
+        elseif op == "Member" then code = "(" .. arg(1) .. ")." .. identifier(f("Member name"),op)
+        elseif op == "Index" then code = "(" .. arg(1) .. ")[" .. arg(2) .. "]"
+        elseif op == "Table" then code = "{" .. arg(1) .. "}"
+        elseif op == "Keyed entry" then code = "[" .. arg(1) .. "] = " .. arg(2)
+        elseif op == "Table entries" then code = arg(1) .. ", " .. arg(2)
+        elseif op == "Call API" then
+            local preset = enumValue(n,"API preset")
+            local path = preset == "Custom" and qualified(f("API name"),op,false) or preset
+            code = path .. "(" .. arg(1) .. ")"
+        elseif op == "Call function" then code = "(" .. arg(1) .. ")(" .. arg(2) .. ")"
+        elseif op == "Call method" then code = "(" .. arg(1) .. "):" .. identifier(f("Method name"),op) .. "(" .. arg(2) .. ")"
+        elseif op == "Named component" then code = "Component.New(" .. quoted(f("Component name")) .. ")"
+        elseif op == "Read control" then code = "(" .. arg(1) .. ")." .. enumValue(n,"Control field")
+        elseif op == "Set control" then code = "(" .. arg(1) .. ")." .. enumValue(n,"Control field") .. " = " .. arg(2)
+        elseif op == "When control changes" then
+            code = section("(" .. arg(1) .. ").EventHandler = function(control)", arg(2,nil,{vararg=false,loop=false}))
+        elseif op == "After delay" then
+            code = section("Timer.CallAfter(function()", arg(2,nil,{vararg=false,loop=false}), "end, " .. arg(1) .. ")")
+        elseif op == "Local variables" then
+            local rhs = arg(1)
+            code = "local " .. names(f("Identifiers"),op,false) .. (rhs == "" and "" or " = " .. rhs)
+        elseif op == "Assign" then code = arg(1) .. " = " .. arg(2)
+        elseif op == "Function value" or op == "Local function" or op == "Define function" then
+            local params, variadic = names(f("Parameters"),op,true)
+            local head = "function"
+            if op == "Local function" then head = "local function " .. identifier(f("Function name"),op)
+            elseif op == "Define function" then head = "function " .. qualified(f("Function name"),op,true) end
+            code = fn(head .. "(" .. params .. ")", variadic)
+        elseif op == "Return" then code = "do return " .. arg(1) .. " end"
+        elseif op == "Sequence" then code = arg(1) .. ";\n" .. arg(2)
+        elseif op == "Scope" then code = section("do", arg(1))
+        elseif op == "If" then
+            local condition, yes, no = arg(1), arg(2), arg(3)
+            code = section("if " .. condition .. " then", yes, no == "" and "end" or section("else",no))
+        elseif op == "While" then code = section("while " .. arg(1) .. " do", arg(2,nil,loop))
+        elseif op == "Repeat until" then code = section("repeat", arg(1,nil,loop), "until " .. arg(2))
+        elseif op == "For range" then
+            local step = arg(3)
+            code = section("for " .. identifier(f("Identifier"),op) .. " = " .. arg(1) .. ", " .. arg(2)
+                .. (step == "" and "" or ", " .. step) .. " do", arg(4,nil,loop))
+        elseif op == "For each" then code = section("for " .. names(f("Identifiers"),op,false) .. " in " .. arg(1) .. " do",arg(2,nil,loop))
+        elseif op == "Break" then
+            if not ctx.loop then fail("Break needs an enclosing loop in the same function.") end
+            code = "break"
+        elseif op == "Label" then code = "::" .. identifier(f("Label name"),op) .. "::"
+        elseif op == "Go to" then code = "goto " .. identifier(f("Label name"),op)
+        else fail("Unknown operation: " .. op) end
+        active[key] = nil
+        if uses[key] > 1 then
+            cache[key] = cache[key] or {}
+            cache[key][shape] = code
+        end
+        return code
+    end
+    local function root(pin, kind)
+        local key = roots[pin]
+        if not key or key == "" then return "" end
+        return emit(key, kind, {loop=false, vararg=true}, "Build Plugin → " .. pin)
+    end
+    if not (roots.Program or roots.Designer or roots.Shared or roots.Interface) then
+        fail("Wire a statement to Program, or connect Interface, Shared or Designer.")
+    end
+    local program, design, shared = root("Program","statement"), root("Designer","statement"), root("Shared","statement")
+    root("Interface","interface")
+    if visitedCount == 0 then fail("Connect a node to Build Plugin before building.") end
+    table.sort(widgets,function(a,b) return a.order < b.order or (a.order == b.order and a.id < b.id) end)
+    local version = "1.0." .. tostring(revision) .. ".0"
+    local info = {Name="Flow Nodes~Generated~" .. title, Id=pluginId("visual/" .. title), Version=version,
+        BuildVersion=version, Author=developerCredit, Description=title}
+    if previewPanel then
+        if owners.code then fail("The preview panel uses the control ID 'code'. Choose a different ID for that widget.") end
+        info.Name, info.Id = "Flow Nodes~Preview~" .. title, pluginId("preview/" .. title)
+    end
+    local code = "-- Generated by Flow Nodes.\nPluginInfo = " .. luaLiteral(info) .. "\n"
+        .. "do\nlocal title = " .. quoted(title) .. "\nlocal widgets = " .. luaLiteral(widgets) .. "\n" .. generatedUI .. "\nend\n"
+    local common = shared ~= "" and shared .. ";\n" or ""
+    local live = common .. program .. "\n"
+    if previewPanel then
+        code = code .. section("if not Controls then", common .. design .. ";\n" .. previewAdapter) .. "\n"
+    else
+        code = code .. common
+        if design ~= "" then code = code .. section("if not Controls then",design) .. "\n" end
+        if program ~= "" then code = code .. section("if Controls then",program) .. "\n" end
+    end
+    if type(load) == "function" then
+        local fn, err = load(code,"@visual-plugin","t",{})
+        if not fn then fail("Lua syntax: " .. tostring(err)) end
+    end
+    return code, visitedCount, #widgets, live
+end
+
+-- Q-SYS design-time definitions shared by the editor and the generated plugin.
+local LIMIT = 8
+local SELECTOR, DISPLAY, PLAYER = "UCI Selector", "Display", "Generated"
+local PINS, TCP, DEMO = "Control Pins", "TCP Lines", "Simulator"
+local defaults = {
+    mode = PINS, host = "", port = 23, ending = "CR",
+    command = "INPUT {input}", query = "INPUT?", response = "INPUT={input}", poll = 5
+}
+local defaultRows = { { "Laptop", "HDMI 1" }, { "Wireless", "HDMI 2" } }
+local colors = {
+    ink = { 22, 34, 45 }, panel = { 33, 47, 62 }, field = { 47, 64, 80 },
+    text = { 244, 247, 250 }, dim = { 182, 199, 210 }, active = { 0, 137, 132 }
+}
+
+PluginInfo = {
+    Name = spec.name and ("Flow Nodes~Generated~" .. spec.name) or "Flow Nodes~Flow Node",
+    Id = spec.id or "9619fc34-da74-48a2-a998-19a1c2ce682c",
+    Version = spec.version or "1.0.0.0", BuildVersion = spec.version or "1.0.0.0",
+    Author = developerCredit,
+    Description = spec.name and "Source selection with confirmed display feedback." or
+        "Build a source selector and a display in the schematic, then generate a standalone Q-SYS plugin."
+}
+
+local function property(props, key, fallback)
+    local item = props and props[key]
+    if item and item.Value ~= nil then return item.Value end
+    return fallback
+end
+
+local function nodeRole(props)
+    if spec.name then return PLAYER end
+    return property(props, "Node Type", SELECTOR)
+end
+
+local deviceFields = {
+    { "mode", "Display Connection", "enum", { PINS, TCP, DEMO } },
+    { "host", "TCP Host", "string" }, { "port", "TCP Port", "integer", 1, 65535 },
+    { "ending", "Line Ending", "enum", { "CR", "LF", "CRLF" } },
+    { "command", "Select Command", "string" }, { "query", "Status Query", "string" },
+    { "response", "Input Reply", "string" }, { "poll", "Poll Seconds", "integer", 1, 300 }
+}
+
+function GetProperties()
+    local props = {}
+    if not spec.name then
+        props[#props + 1] = { Name = "Node Type", Type = "enum", Choices = { SELECTOR, DISPLAY }, Value = SELECTOR }
+    end
+    for _, f in ipairs(deviceFields) do
+        local p = { Name = f[2], Type = f[3], Value = (spec.device or defaults)[f[1]] }
+        if p.Type == "enum" then p.Choices = f[4] end
+        if p.Type == "integer" then p.Min, p.Max = f[4], f[5] end
+        props[#props + 1] = p
+    end
+    return props
+end
+
+function RectifyProperties(props)
+    local r = nodeRole(props)
+    local transport = property(props, "Display Connection", (spec.device or defaults).mode)
+    for _, f in ipairs(deviceFields) do
+        if props[f[2]] then props[f[2]].IsHidden = r == SELECTOR or (f[1] ~= "mode" and transport ~= TCP) end
+    end
+    return props
+end
+
+function GetPrettyName(props) return spec.name or nodeRole(props) end
+function GetColor(props) return nodeRole(props) == DISPLAY and { 80, 114, 146 } or colors.active end
+
+local function pages(r)
+    if r == DISPLAY then return { "Display" } end
+    if r == PLAYER then return { "UCI", "Display" } end
+    return { "UCI", "Sources", "Build" }
+end
+
+function GetPages(props)
+    local result = {}
+    for _, name in ipairs(pages(nodeRole(props))) do result[#result + 1] = { name = name } end
+    return result
+end
+
+local function definitions(r, mode)
+    local list, names = {}, {}
+    local function add(id, kind, fields, pin, pretty)
+        local c = { Name = id, ControlType = kind, Count = 1 }
+        for k, v in pairs(fields or {}) do c[k] = v end
+        if pin then c.UserPin, c.PinStyle = true, pin end
+        list[#list + 1], names[id] = c, pretty or id
+    end
+    local function input(id, value, pin, name)
+        add(id, "Text", { DefaultValue = value or "" }, pin, name)
+    end
+    local function output(id, pin, name)
+        add(id, "Indicator", { IndicatorType = "Text" }, pin, name)
+    end
+    local function trigger(id, pin, name)
+        add(id, "Button", { ButtonType = "Trigger" }, pin, name)
+    end
+    if r ~= DISPLAY then
+        local rows = spec.rows or defaultRows
+        for i = 1, LIMIT do
+            local row = rows[i] or {}
+            add("Source" .. i, "Button", { ButtonType = "Toggle" }, "Both", "UCI~Source " .. i)
+            if r == SELECTOR then
+                input("Label" .. i, row[1], nil, "Sources~Button label " .. i)
+                input("Value" .. i, row[2], nil, "Sources~Input value " .. i)
+            end
+        end
+        output("CurrentSource", "Output", "UCI~Active source")
+        output("SelectionStatus", "Output", "UCI~Selection status")
+        add("Timeout", "Knob", { ControlUnit = "Integer", Min = 1, Max = 60, DefaultValue = spec.timeout or 5 },
+            nil, "Settings~Confirmation timeout")
+    end
+    if r == SELECTOR then
+        output("Command", "Output", "Flow~Command")
+        input("ActiveInput", "", "Input", "Flow~Active Input")
+        input("PluginName", "Meeting Room Display")
+        trigger("Generate")
+        output("BuildStatus")
+        output("GeneratedCode")
+        input("BuildVersion", "0")
+    end
+    if r == DISPLAY then
+        input("Command", "", "Input", "Flow~Command")
+        output("ActiveInput", "Output", "Flow~Active Input")
+    end
+    if r ~= SELECTOR then
+        output("DeviceStatus", "Output", "Display~Connection status")
+        output("ActualInput", "Output", "Display~Active input value")
+        if mode == PINS then
+            output("DeviceCommand", "Output", "Device~Select input")
+            trigger("SendCommand", "Output", "Device~Send trigger")
+            input("DeviceFeedback", "", "Input", "Device~Reported input")
+            trigger("Report", "Input", "Device~Report trigger")
+        elseif mode == DEMO then
+            input("SimulatedInput", "HDMI 1", nil, "Simulator~Actual input")
+            add("IgnoreCommands", "Button", { ButtonType = "Toggle" }, nil, "Simulator~Ignore commands")
+        end
+    end
+    return list, names
+end
+
+function GetControls(props)
+    local list = definitions(nodeRole(props), property(props, "Display Connection", (spec.device or defaults).mode))
+    return list
+end
+
+function GetControlLayout(props)
+    local r = nodeRole(props)
+    local page = pages(r)[property(props, "page_index", 1)] or pages(r)[1]
+    local mode = property(props, "Display Connection", (spec.device or defaults).mode)
+    local _, names = definitions(r, mode)
+    local layout, graphics = {}, {}
+    for id, name in pairs(names) do layout[id] = { Style = "None", PrettyName = name } end
+    local function text(value, x, y, w, h, size, color)
+        graphics[#graphics + 1] = { Type = "Label", Text = value, Position = { x, y }, Size = { w, h },
+            FontSize = size or 14, Color = color or colors.text, HTextAlign = "Left", VTextAlign = "Center" }
+    end
+    local function widget(id, style, x, y, w, h, extra)
+        local item = { Style = style, PrettyName = names[id], Position = { x, y }, Size = { w, h },
+            Color = colors.field, TextColor = colors.text, FontSize = 15, CornerRadius = 5, Margin = 3 }
+        for k, v in pairs(extra or {}) do item[k] = v end
+        layout[id] = item
+    end
+    local function readout(id, x, y, w, h)
+        widget(id, "Text", x, y, w, h, { IsReadOnly = true, TextBoxStyle = "NoBackground", HTextAlign = "Left" })
+    end
+    local function button(id, label, x, y, w, h, toggle)
+        widget(id, "Button", x, y, w, h, { ButtonStyle = toggle and "Toggle" or "Trigger",
+            ButtonVisualStyle = "Flat", Legend = label, IsBold = true, Color = colors.active,
+            UnlinkOffColor = true, OffColor = colors.field })
+    end
+    local height = page == "Sources" and 510 or (page == "UCI" and 485 or 365)
+    graphics[1] = { Type = "GroupBox", Text = "", Position = { 0, 0 }, Size = { 620, height + 24 },
+        Fill = colors.ink, StrokeWidth = 0, ZOrder = -10 }
+    if page == "UCI" then
+        text("Video source", 22, 13, 565, 42, 26)
+        for i = 1, LIMIT do
+            local row = (spec.rows or defaultRows)[i] or {}
+            local x, y = 22 + ((i - 1) % 2) * 291, 68 + math.floor((i - 1) / 2) * 72
+            button("Source" .. i, row[1] ~= "" and row[1] or ("Source " .. i), x, y, 280, 60, true)
+        end
+        text("Active source", 22, 369, 155, 26, 14, colors.dim)
+        readout("CurrentSource", 178, 363, 410, 35)
+        readout("SelectionStatus", 22, 414, 570, 44)
+    elseif page == "Sources" then
+        text("Sources", 22, 12, 540, 41, 26)
+        text("Button label", 22, 62, 275, 23, 14, colors.dim)
+        text("Input value", 315, 62, 275, 23, 14, colors.dim)
+        for i = 1, LIMIT do
+            local y = 91 + (i - 1) * 39
+            widget("Label" .. i, "Text", 22, y, 279, 32)
+            widget("Value" .. i, "Text", 315, y, 279, 32)
+        end
+        text("Confirmation timeout (seconds)", 22, 417, 330, 33, 14, colors.dim)
+        widget("Timeout", "Text", 355, 417, 80, 33)
+        readout("SelectionStatus", 22, 458, 575, 38)
+    elseif page == "Build" then
+        text("Generate plugin", 22, 12, 550, 42, 26)
+        text("Plugin name", 22, 67, 300, 22, 14, colors.dim)
+        widget("PluginName", "Text", 22, 91, 365, 40)
+        button("Generate", "Generate Plugin", 400, 91, 195, 40)
+        readout("BuildStatus", 22, 143, 575, 60)
+        text("Generated Lua", 22, 214, 500, 24, 14, colors.dim)
+        widget("GeneratedCode", "Text", 22, 246, 575, 95,
+            { IsReadOnly = true, TextBoxStyle = "Normal", WordWrap = false, HTextAlign = "Left", FontSize = 11 })
+    else
+        text("Display", 22, 12, 540, 42, 26)
+        text(mode, 22, 64, 565, 25, 15, colors.dim)
+        readout("DeviceStatus", 22, 100, 575, 45)
+        text("Reported input", 22, 162, 165, 30, 14, colors.dim)
+        readout("ActualInput", 196, 157, 396, 40)
+        if mode == DEMO then
+            text("Simulated input", 22, 228, 272, 23, 14, colors.dim)
+            widget("SimulatedInput", "Text", 22, 257, 275, 41)
+            button("IgnoreCommands", "Ignore commands", 317, 257, 275, 41, true)
+        elseif mode == PINS then
+            text("Select input", 22, 225, 272, 23, 14, colors.dim)
+            text("Reported input", 315, 225, 272, 23, 14, colors.dim)
+            readout("DeviceCommand", 22, 255, 275, 41)
+            widget("DeviceFeedback", "Text", 315, 255, 275, 41)
+        else
+            text(property(props, "TCP Host", (spec.device or defaults).host), 22, 237, 570, 38, 16)
+        end
+        if r == PLAYER then
+            text("Confirmation timeout (seconds)", 22, 312, 327, 32, 14, colors.dim)
+            widget("Timeout", "Text", 354, 312, 80, 32)
+        end
+    end
+    text(developerCredit,22,height,575,19,11,colors.dim)
+    return layout, graphics
+end
+
+local VISUAL, BUILDER = "Visual Node", "Build Plugin"
+local visualColors = {
+    ["Q-SYS"] = {26,123,119}, ["Values"] = {58,113,156}, ["Logic and math"] = {93,100,163},
+    ["Variables and tables"] = {121,91,149}, ["Functions"] = {156,97,54}, ["Program flow"] = {77,118,79}
+}
+local legacy = { props=GetProperties, rectify=RectifyProperties, name=GetPrettyName, color=GetColor,
+    pages=GetPages, controls=GetControls, layout=GetControlLayout }
+PluginInfo.Version, PluginInfo.BuildVersion = "2.1.0.0", "2.1.0.0"
+PluginInfo.Description = "Build native Lua plugins with visual nodes, control wires and UCI widgets."
+
+local function isVisual(r) return r == VISUAL or r == BUILDER end
+local function operation(props)
+    local g = property(props,"Category",categories[1])
+    if not operations[g] then g = categories[1] end
+    local op = property(props,g .. " node",operations[g][1])
+    return catalog[op] and catalog[op].group == g and catalog[op] or catalog[operations[g][1]]
+end
+local function snapshotNode(props)
+    local d, config = operation(props), {}
+    for _, field in ipairs(d.fields) do config[field] = property(props,field,fields[field][2]) end
+    return { op=d.name, fields=config, inputs={} }
+end
+local function englishSortKeys(map)
+    local keys = {}
+    for key in pairs(map) do keys[#keys+1] = key end
+    table.sort(keys)
+    return keys
+end
+
+function GetProperties()
+    local props = legacy.props()
+    props[1].Choices, props[1].Value = {VISUAL,BUILDER,SELECTOR,DISPLAY}, VISUAL
+    props[#props+1] = { Name="Category", Type="enum", Choices=categories, Value=categories[1] }
+    for _, groupName in ipairs(categories) do
+        local ops = operations[groupName]
+        props[#props+1] = { Name=groupName .. " node", Type="enum", Choices=ops, Value=ops[1] }
+    end
+    for _, name in ipairs(englishSortKeys(fields)) do
+        local f = fields[name]
+        local p = {Name=name,Type=f[1],Value=f[2]}
+        if f[1] == "enum" then p.Choices=f[3]
+        elseif f[1] == "integer" then p.Min, p.Max = f[3], f[4]
+        elseif f[1] == "double" then p.Min, p.Max = -1000000000, 1000000000 end
+        props[#props+1] = p
+    end
+    props[#props+1] = {Name="Plugin title",Type="string",Value="My Plugin"}
+    return props
+end
+function RectifyProperties(props)
+    legacy.rectify(props)
+    local r, d = nodeRole(props), operation(props)
+    local visible = {}
+    for _, key in ipairs(d.fields) do visible[key] = true end
+    local widget = property(props,"Widget",fields.Widget[2])
+    if widget ~= "Fader" and widget ~= "Integer knob" then visible.Minimum, visible.Maximum = nil,nil end
+    if d.name == "Call API" and property(props,"API preset","Custom") ~= "Custom" then visible["API name"] = nil end
+    local function hide(name, hidden) if props[name] then props[name].IsHidden = hidden end end
+    hide("Category",r ~= VISUAL)
+    for _, g in ipairs(categories) do hide(g .. " node", r ~= VISUAL or g ~= d.group) end
+    for key in pairs(fields) do hide(key, r ~= VISUAL or not visible[key]) end
+    hide("Plugin title", r ~= BUILDER)
+    if isVisual(r) then for _, f in ipairs(deviceFields) do hide(f[2],true) end end
+    return props
+end
+
+local summaries = {["On button press"]="Control ID",["Show message"]="Message",["UCI control"]="Control ID",Text="Text",Number="Number literal",Name="Identifier",
+    Boolean="Boolean value",Bytes="Bytes in hex",["Binary operation"]="Binary operator",["Unary operation"]="Unary operator",
+    ["Call API"]="API name",["Call method"]="Method name",["Define function"]="Function name",["Local function"]="Function name",
+    ["Read control"]="Control field",["Set control"]="Control field",Member="Member name",["Named component"]="Component name",
+    ["Local variables"]="Identifiers",["For range"]="Identifier",["For each"]="Identifiers",Label="Label name",["Go to"]="Label name"}
+function GetPrettyName(props)
+    local r = nodeRole(props)
+    if not isVisual(r) then return legacy.name(props) end
+    if r == BUILDER then return "Build Plugin" end
+    local d = operation(props)
+    local key = summaries[d.name]
+    if d.name == "Call API" and property(props,"API preset","Custom") ~= "Custom" then key = "API preset" end
+    local detail = key and trimVisual(property(props,key,fields[key][2])) or ""
+    detail = detail:gsub("%s+", " ")
+    if #detail > 38 then
+        local cut = 38
+        while detail:byte(cut) >= 128 and detail:byte(cut) < 192 do cut = cut - 1 end
+        detail = detail:sub(1,cut-1) .. "…"
+    end
+    return detail ~= "" and (d.name .. " · " .. detail) or d.name
+end
+function GetColor(props)
+    local r = nodeRole(props)
+    if r == VISUAL then return visualColors[operation(props).group] end
+    return r == BUILDER and {34,83,96} or legacy.color(props)
+end
+function GetPages(props)
+    local r = nodeRole(props)
+    if r == BUILDER then return {{name="Build"},{name="Preview panel"}} end
+    if r == VISUAL then return {{name="Node"}} end
+    return legacy.pages(props)
+end
+
+local rootsForBuilder = {
+    {"Program","Runtime statements"},{"Interface","Additional UCI controls"},{"Shared","Shared statements"},{"Designer","Design-time statements"}
+}
+local function visualControls(props)
+    local controls, labels = {}, {}
+    local function add(id, label, kind, pin, initial)
+        local c = {Name=id,ControlType=kind,Count=1}
+        if kind == "Indicator" then c.IndicatorType="Text"
+        elseif kind == "Button" then c.ButtonType="Trigger"
+        else c.DefaultValue=initial or "" end
+        if pin then c.UserPin, c.PinStyle = true, pin end
+        labels[id] = label
+        controls[#controls+1] = c
+    end
+    if nodeRole(props) == BUILDER then
+        for _, item in ipairs(rootsForBuilder) do add(item[1],item[1],"Text","Input") end
+        add("PluginName","Plugin name","Text",nil,property(props,"Plugin title","My Plugin"))
+        add("Validate","Check Graph","Button")
+        add("Generate","Generate Plugin","Button")
+        add("Preview","Run Preview","Button")
+        add("GeneratePanel","Export Preview Panel","Button")
+        add("LiveCode","Preview script","Indicator","Output")
+        add("BuildStatus","Build status","Indicator")
+        add("GeneratedCode","Generated Lua","Indicator")
+        add("BuildVersion","Build revision","Text",nil,"0")
+        add("PreviewVersion","Preview revision","Text",nil,"0")
+    else
+        local d = operation(props)
+        for i,p in ipairs(d.ports) do add("In" .. i,p[1],"Text","Input") end
+        add("NodeOut", d.kind == "statement" and "Statement" or "Result","Indicator","Output")
+    end
+    return controls, labels
+end
+function GetControls(props)
+    if not isVisual(nodeRole(props)) then return legacy.controls(props) end
+    local list = visualControls(props)
+    return list
+end
+function GetControlLayout(props)
+    local r = nodeRole(props)
+    if not isVisual(r) then return legacy.layout(props) end
+    local layout, graphics = {}, {}
+    local _, labels = visualControls(props)
+    for id, label in pairs(labels) do layout[id] = {Style="None",PrettyName=label} end
+    local function label(value,x,y,w,h,size,color)
+        graphics[#graphics+1] = {Type="Label",Text=value,Position={x,y},Size={w,h},FontSize=size,
+            Color=color or colors.text,HTextAlign="Left",VTextAlign="Center",WordWrap=true}
+    end
+    local function widget(id,style,x,y,w,h,readOnly)
+        local item = {Style=style,PrettyName=labels[id],Position={x,y},Size={w,h},FontSize=14,
+            Color=colors.field,TextColor=colors.text,CornerRadius=4}
+        if style=="Button" then item.Legend, item.ButtonStyle, item.ButtonVisualStyle=labels[id],"Trigger","Flat"
+        else item.IsReadOnly = readOnly or false end
+        layout[id] = item
+        return item
+    end
+    local height = r == VISUAL and 250 or 380
+    graphics[1] = {Type="GroupBox",Text="",Position={0,0},Size={620,height+24},Fill=colors.ink,StrokeWidth=0,ZOrder=-10}
+    if r == VISUAL then
+        local d = operation(props)
+        label(GetPrettyName(props),20,12,580,42,23)
+        label(d.help,20,60,580,60,15,colors.dim)
+        for i, p in ipairs(d.ports) do label(p[1] .. "  ·  " .. p[2] .. (p[3] and " (optional)" or ""),
+            20 + ((i-1)%2)*290,132+math.floor((i-1)/2)*34,280,30,14) end
+        label("Output  ·  " .. d.kind,20,207,575,28,14,colors.dim)
+    else
+        local extra = property(props,"page_index",1) == 2
+        label(extra and "Preview panel" or "Build plugin",20,12,580,40,24)
+        label("Plugin name",20,62,180,22,14,colors.dim)
+        widget("PluginName","Text",20,88,578,40)
+        if extra then
+            label("Export a panel when the UCI controls change. Connect Preview script to its code input to test edits.",20,138,577,52,14)
+            widget("GeneratePanel","Button",20,204,235,40)
+        else
+            widget("Validate","Button",20,144,166,40)
+            widget("Preview","Button",196,144,165,40)
+            widget("Generate","Button",371,144,227,40).Color=colors.active
+        end
+        local y = extra and 250 or 190
+        widget("BuildStatus","Text",20,y,578,54,true)
+        label("Generated Lua",20,y+57,500,23,14,colors.dim)
+        widget("GeneratedCode","Text",20,y+82,578,extra and 36 or 81,true).FontSize=11
+    end
+    label(developerCredit,20,height,578,19,11,colors.dim)
+    return layout,graphics
+end
+
+if Controls and isVisual(nodeRole(Properties)) then
+    -- Wires carry short instance identities. Only nodes reachable from this builder are requested.
+    -- Defer replies so no Notifications.Publish call occurs inside a subscription callback.
+    FlowVisualRuntime = {}
+    local rt, C = FlowVisualRuntime, Controls
+    local bus = "FlowNodes.VisualLua.2."
+    local function identity(prefix)
+        return prefix .. pluginId(tostring(rt) .. "/" .. tostring(Timer.Now()) .. "/" .. tostring(os.time()))
+    end
+    local function validID(value, prefix)
+        return type(value) == "string" and #value == 38 and value:match("^" .. prefix .. "%-[%x%-]+$") ~= nil
+    end
+    if nodeRole(Properties) == VISUAL then
+        local id = identity("n-")
+        rt.subscription = Notifications.Subscribe(bus .. id, function(_,request)
+            if type(request) ~= "table" or not validID(request.builder,"b") or type(request.ticket) ~= "number" then return end
+            local node = snapshotNode(Properties)
+            for i in ipairs(catalog[node.op].ports) do
+                local pin = "In" .. i
+                if C[pin].String ~= "" then node.inputs[pin] = C[pin].String end
+            end
+            Timer.CallAfter(function()
+                Notifications.Publish(bus .. request.builder, {id=id,ticket=request.ticket,node=node})
+            end,0.01)
+        end)
+        C.NodeOut.String = id
+    else
+        local builder = identity("b-")
+        local ticket, current = 0, nil
+        local function need(work,id,inlet)
+            if not work.graph[id] and not work.pending[id] then
+                work.pending[id] = {inlet=inlet, tries=0}
+            end
+        end
+        rt.subscription = Notifications.Subscribe(bus .. builder, function(_,reply)
+            if type(reply) ~= "table" or not current or reply.ticket ~= current.ticket or not current.pending[reply.id] then return end
+            local node = reply.node
+            if type(node) ~= "table" or not catalog[node.op] or type(node.inputs) ~= "table" then return end
+            current.graph[reply.id], current.pending[reply.id] = node,nil
+            for i, p in ipairs(catalog[node.op].ports) do
+                local source = node.inputs["In" .. i]
+                if source and source ~= "" then need(current,source,node.op .. " → " .. p[1]) end
+            end
+        end)
+        local function finish(work)
+            local panel = work.action == "panel"
+            local revisionKey = panel and "PreviewVersion" or "BuildVersion"
+            local revision = (tonumber(C[revisionKey].String) or 0) + 1
+            local function deliver(ok, code, nodes, controls, live)
+                current = nil
+                if not ok then C.BuildStatus.String = tostring(code); return end
+                local result = nodes .. " nodes, " .. controls .. " UCI controls."
+                if work.action == "check" then C.BuildStatus.String = "Graph valid. " .. result
+                elseif work.action == "preview" then
+                    C.LiveCode.String = "-- Flow Nodes preview " .. work.ticket .. "\n" .. live
+                    C.BuildStatus.String = "Preview script sent. " .. result
+                else
+                    writeCompiled(C,work.title .. (panel and " Preview" or ""),revision,code,revisionKey)
+                end
+            end
+            if type(coroutine) ~= "table" then
+                deliver(pcall(compileVisual,work.graph,work.roots,work.title,revision,panel))
+                return
+            end
+            local thread = coroutine.create(function()
+                return compileVisual(work.graph,work.roots,work.title,revision,panel,coroutine.yield)
+            end)
+            local function resumeBuild()
+                if current ~= work then return end
+                local ok, code, nodes, controls, live = coroutine.resume(thread)
+                if ok and coroutine.status(thread) ~= "dead" then Timer.CallAfter(resumeBuild,0.01)
+                else deliver(ok, code, nodes, controls, live) end
+            end
+            resumeBuild()
+        end
+        local function pump(work)
+            if current ~= work then return end
+            if not next(work.pending) then
+                finish(work)
+                return
+            end
+            local now, sent = Timer.Now(), 0
+            for id, item in pairs(work.pending) do
+                if not validID(id,"n") or (item.started and now - item.started > 4) then
+                    current = nil
+                    C.BuildStatus.String = item.inlet .. " needs a wire from a running Visual Node."
+                    return
+                end
+                if sent < 16 and (item.tries == 0 or (item.tries == 1 and now-item.started >= 1)) then
+                    item.started = item.started or now
+                    item.tries, sent = item.tries+1, sent+1
+                    Notifications.Publish(bus .. id, {builder=builder,ticket=work.ticket})
+                end
+            end
+            Timer.CallAfter(function() pump(work) end,0.04)
+        end
+        local function start(action)
+            ticket = ticket+1
+            local work = {ticket=ticket, action=action, title=C.PluginName.String, graph={}, roots={}, pending={}}
+            current = work
+            for _, item in ipairs(rootsForBuilder) do
+                local id = C[item[1]].String
+                if id ~= "" then work.roots[item[1]] = id; need(work,id,"Build Plugin → " .. item[1]) end
+            end
+            C.BuildStatus.String = "Reading connected nodes…"
+            pump(work)
+        end
+        C.Validate.EventHandler = function() start("check") end
+        C.Generate.EventHandler = function() start("export") end
+        C.Preview.EventHandler = function() start("preview") end
+        C.GeneratePanel.EventHandler = function() start("panel") end
+        C.BuildStatus.String = "Connect the Program pin, then check the graph."
+    end
+end
+
+if Controls and not isVisual(nodeRole(Properties)) then
+if Controls then
+    -- Keep timers and sockets alive for the lifetime of this instance.
+    FlowRuntime = {}
+    local rt, C = FlowRuntime, Controls
+    local role = nodeRole(Properties)
+    local device = {}
+    for _, f in ipairs(deviceFields) do
+        device[f[1]] = property(Properties, f[2], (spec.device or defaults)[f[1]])
+    end
+    local function timer(name, handler)
+        local t = Timer.New()
+        rt[name] = t
+        t.EventHandler = handler
+        return t
+    end
+    local function trim(s) return (tostring(s or ""):match("^%s*(.-)%s*$")) end
+    local function on(id, fn) C[id].EventHandler = fn end
+    local receiveReply, receiveCommand
+    local json
+    if role ~= PLAYER then json = require("rapidjson") end
+    local function decode(raw)
+        if not raw or #raw > 16384 then return end
+        local ok, msg = pcall(json.decode, raw)
+        if ok and type(msg) == "table" and msg.protocol == "FlowNodes/1" then return msg end
+    end
+
+    if role ~= SELECTOR then
+        local peer, buildAck, lastCommand = "", "", -1
+        local boot = tostring(Timer.Now()) .. "/" .. tostring({})
+        local actual, status, serial = "", "", 0
+        local selectedSequence, observedAfter = 0, 0
+        local selectDevice, refreshDevice
+        local function reply(kind)
+            if peer == "" then return end
+            serial = serial + 1
+            local msg = { protocol = "FlowNodes/1", session = peer, seq = serial, boot = boot,
+                actual = actual, status = status, build = buildAck, confirmed = observedAfter, kind = kind }
+            if kind == "build" or buildAck ~= "" then msg.device = device end
+            if role == PLAYER then receiveReply(msg) else C.ActiveInput.String = json.encode(msg) end
+        end
+        local function report(value, message)
+            actual, status = value or "", message or status
+            observedAfter = selectedSequence
+            C.ActualInput.String, C.DeviceStatus.String = actual, status
+            reply("state")
+        end
+        receiveCommand = function(msg)
+            if not msg or type(msg.session) ~= "string" or type(msg.seq) ~= "number" then return end
+            if msg.kind == "hello" and msg.session ~= peer then
+                peer, buildAck, lastCommand = msg.session, "", -1
+                selectedSequence, observedAfter = 0, 0
+            end
+            if msg.session ~= peer or msg.seq <= lastCommand then return end
+            lastCommand = msg.seq
+            if msg.kind == "hello" then
+                reply("state")
+            elseif msg.kind == "build" then
+                buildAck = tostring(msg.seq)
+                reply("build")
+            elseif msg.kind == "select" and type(msg.value) == "string" and #msg.value <= 128 then
+                selectedSequence = msg.seq
+                selectDevice(msg.value)
+            end
+        end
+
+        if device.mode == DEMO then
+            refreshDevice = function() report(trim(C.SimulatedInput.String), "Simulator") end
+            on("SimulatedInput", refreshDevice)
+            selectDevice = function(value)
+                if C.IgnoreCommands.Boolean then return end
+                C.SimulatedInput.String = value
+                refreshDevice()
+            end
+            refreshDevice()
+        elseif device.mode == PINS then
+            refreshDevice = function()
+                local value = trim(C.DeviceFeedback.String)
+                report(value, value == "" and "Waiting for device feedback" or "Control pin feedback")
+            end
+            on("DeviceFeedback", refreshDevice)
+            on("Report", refreshDevice)
+            selectDevice = function(value)
+                C.DeviceCommand.String = value
+                C.SendCommand:Trigger()
+            end
+            refreshDevice()
+        else
+            local eol = ({ CR = "\r", LF = "\n", CRLF = "\r\n" })[device.ending]
+            local mark = "{input}"
+            local function split(template)
+                local p = template:find(mark, 1, true)
+                if p and not template:find(mark, p + #mark, true) and not template:find("[\r\n]") then
+                    return template:sub(1, p - 1), template:sub(p + #mark)
+                end
+            end
+            local sendHead, sendTail = split(device.command)
+            local replyHead, replyTail = split(device.response)
+            local socket, connected, buffer, lastSeen, discardLine
+            local poll
+            local function write(line)
+                if not connected or not socket.IsConnected then return false end
+                local ok = pcall(socket.Write, socket, line .. eol)
+                if not ok then report("", "TCP write failed") end
+                return ok
+            end
+            refreshDevice = function()
+                if device.query ~= "" then write(device.query) end
+            end
+            selectDevice = function(value)
+                if not connected then report("", "Display offline") return end
+                if sendHead and write(sendHead .. value .. sendTail) then refreshDevice() end
+            end
+            local function readLine(line)
+                if #line <= #replyHead + #replyTail or line:sub(1, #replyHead) ~= replyHead then return end
+                if replyTail ~= "" and line:sub(-#replyTail) ~= replyTail then return end
+                local value = trim(line:sub(#replyHead + 1, #line - #replyTail))
+                if value ~= "" and #value <= 128 then
+                    lastSeen = Timer.Now()
+                    report(value, "TCP feedback")
+                end
+            end
+            if not sendHead or not replyHead or not eol or device.query:find("[\r\n]") then
+                report("", "Check the command and reply templates in Properties")
+            elseif trim(device.host) == "" then
+                report("", "Set TCP Host in Properties")
+            else
+                socket = TcpSocket.New()
+                rt.socket = socket
+                socket.ReconnectTimeout = 5
+                poll = timer("poll", function()
+                    if device.query ~= "" and lastSeen and Timer.Now() - lastSeen > device.poll * 3 then
+                        lastSeen = nil
+                        report("", "No recent display feedback")
+                    end
+                    refreshDevice()
+                end)
+                socket.EventHandler = function(s, event)
+                    if event == TcpSocket.Events.Connected then
+                        connected, buffer, lastSeen, discardLine = true, "", nil, false
+                        report("", "Connected, waiting for feedback")
+                        refreshDevice()
+                        if device.query ~= "" then poll:Start(device.poll) end
+                    elseif event == TcpSocket.Events.Data then
+                        while s.BufferLength > 0 do
+                            local chunk = s:Read(math.min(4096, s.BufferLength))
+                            if not chunk or chunk == "" then break end
+                            buffer = (buffer or "") .. chunk
+                            local p = buffer:find(eol, 1, true)
+                            while p do
+                                if not discardLine then readLine(buffer:sub(1, p - 1)) end
+                                discardLine = false
+                                buffer = buffer:sub(p + #eol)
+                                p = buffer:find(eol, 1, true)
+                            end
+                            if #buffer > 8192 then
+                                discardLine = true
+                                buffer = #eol > 1 and buffer:sub(1 - #eol) or ""
+                                report("", "Display reply exceeds the line limit")
+                            end
+                        end
+                    else
+                        connected, buffer, lastSeen = false, "", nil
+                        poll:Stop()
+                        report("", "Display offline")
+                    end
+                end
+                report("", "Connecting to display")
+                local ok = pcall(socket.Connect, socket, trim(device.host), device.port)
+                if not ok then report("", "Could not start the TCP connection") end
+            end
+        end
+        if role == DISPLAY then
+            C.ActiveInput.String = ""
+            on("Command", function(c) receiveCommand(decode(c.String)) end)
+        end
+    end
+
+    if role ~= DISPLAY then
+        local session = tostring(os.time()) .. "/" .. tostring(Timer.Now()) .. "/" .. tostring({})
+        local sequence, lastReply, lastSent = 0, nil, 0
+        local displayBoot, lastSequence = nil, -1
+        local pending, missed, buildRequest = nil, nil, nil
+        local lastActual, displayStatus = "", ""
+        local note, rows, rowErrors, invalid = "", {}, {}, nil
+        local confirmTimer, buildTimer
+        local function send(kind, value)
+            sequence, lastSent = sequence + 1, Timer.Now()
+            local msg = { protocol = "FlowNodes/1", kind = kind, session = session, seq = sequence, value = value }
+            if role == PLAYER then receiveCommand(msg) else C.Command.String = json.encode(msg) end
+        end
+        local function render()
+            local label
+            for i = 1, LIMIT do
+                local row, b = rows[i], C["Source" .. i]
+                local valid = row and row[1] ~= "" and row[2] ~= "" and not rowErrors[i]
+                b.Legend = row and row[1] or ""
+                b.IsInvisible = not row or row[1] == "" or row[2] == ""
+                b.IsDisabled = not valid or not lastReply
+                b.Boolean = valid and lastActual ~= "" and row[2] == lastActual or false
+                if b.Boolean then label = row[1] end
+            end
+            C.CurrentSource.String = label or (lastActual ~= "" and lastActual or "Unknown")
+            local status = invalid or note
+            if status == "" then status = pending and ("Waiting for " .. pending[1]) or displayStatus end
+            C.SelectionStatus.String = status ~= "" and status or "Waiting for display node"
+        end
+        local function readRows()
+            rows, rowErrors, invalid = {}, {}, nil
+            local values = {}
+            for i = 1, LIMIT do
+                local original = (spec.rows or {})[i] or {}
+                local label, value
+                if role == SELECTOR then
+                    label, value = trim(C["Label" .. i].String), trim(C["Value" .. i].String)
+                else
+                    label, value = original[1] or "", original[2] or ""
+                end
+                rows[i] = { label, value }
+                if label ~= "" or value ~= "" then
+                    if label == "" or value == "" then
+                        rowErrors[i] = "Complete both fields on row " .. i
+                    elseif #value > 128 or #label > 80 or value:find("[%c]") or label:find("[%c]") then
+                        rowErrors[i] = "Check the label and input value on row " .. i
+                    elseif values[value] then
+                        rowErrors[i] = "Duplicate input value on row " .. i
+                        rowErrors[values[value]] = rowErrors[i]
+                    end
+                    invalid = invalid or rowErrors[i]
+                    values[value] = values[value] or i
+                end
+            end
+            if not next(values) then invalid = "Add a source label and input value" end
+            render()
+        end
+        local function cancelPending()
+            pending = nil
+            confirmTimer:Stop()
+        end
+        confirmTimer = timer("confirmation", function()
+            confirmTimer:Stop()
+            if pending then note, missed, pending = "No confirmation for " .. pending[1], pending, nil end
+            render()
+        end)
+        local function choose(i)
+            local row = rows[i]
+            if rowErrors[i] or not lastReply or not row or row[1] == "" or row[2] == "" then render() return end
+            note, missed, pending = "", nil, { row[1], row[2], sequence + 1, i }
+            confirmTimer:Stop()
+            confirmTimer:Start(math.max(1, math.min(60, C.Timeout.Value)))
+            render()
+            send("select", row[2])
+        end
+
+        receiveReply = function(msg)
+            if not msg or msg.session ~= session or type(msg.seq) ~= "number" or type(msg.boot) ~= "string" then return end
+            if displayBoot == msg.boot and msg.seq <= lastSequence then return end
+            if displayBoot and displayBoot ~= msg.boot then
+                cancelPending()
+                missed, note = nil, ""
+            end
+            displayBoot, lastReply, lastSequence = msg.boot, Timer.Now(), msg.seq
+            lastActual, displayStatus = msg.actual or "", msg.status or ""
+            -- A heartbeat carries the last observed input. Only a device observation acknowledges a new request.
+            if pending and msg.confirmed == pending[3] and lastActual == pending[2] then
+                note = ""
+                cancelPending()
+            elseif missed and msg.confirmed == missed[3] and lastActual == missed[2] then
+                note, missed = "", nil
+            end
+            render()
+            if buildRequest and msg.build == buildRequest.token and type(msg.device) == "table" then
+                local request = buildRequest
+                buildRequest = nil
+                buildTimer:Stop()
+                local ok, err = pcall(saveExport, C, request, msg.device)
+                if not ok then C.BuildStatus.String = "Export failed: " .. tostring(err) end
+            end
+        end
+        for i = 1, LIMIT do
+            on("Source" .. i, function() choose(i) end)
+            if role == SELECTOR then
+                local function edit()
+                    if pending and pending[4] == i then cancelPending() end
+                    note, missed = "", nil
+                    readRows()
+                end
+                on("Label" .. i, edit)
+                on("Value" .. i, edit)
+            end
+        end
+        if role == SELECTOR then
+            C.Command.String, C.GeneratedCode.String = "", ""
+            C.BuildStatus.String = "Connect both flow pins, then generate the plugin."
+            on("ActiveInput", function(c) receiveReply(decode(c.String)) end)
+            buildTimer = timer("build", function()
+                buildTimer:Stop()
+                buildRequest = nil
+                C.BuildStatus.String = "Display did not reply. Check both flow connections."
+            end)
+            on("Generate", function()
+                if buildRequest then return end
+                if pending then C.BuildStatus.String = "Wait for the current selection to finish." return end
+                if invalid then C.BuildStatus.String = invalid return end
+                local title = trim(C.PluginName.String)
+                if title == "" or #title > 80 or title:find("[%c~]") then
+                    C.BuildStatus.String = "Enter a plugin name of 1 to 80 characters without ~ or line breaks."
+                    return
+                end
+                if not lastReply then C.BuildStatus.String = "Connect both flow pins before generating." return end
+                C.GeneratedCode.String = ""
+                C.BuildStatus.String = "Reading the connected display"
+                buildRequest = { token = tostring(sequence + 1), name = title, rows = rows, timeout = C.Timeout.Value }
+                buildTimer:Start(4)
+                send("build")
+            end)
+        end
+        readRows()
+        send("hello")
+        local heartbeat = timer("heartbeat", function()
+            local now = Timer.Now()
+            if lastReply and now - lastReply > 10 then
+                lastReply, lastActual, displayStatus, lastSequence = nil, "", "Display node disconnected", -1
+                cancelPending()
+                note = ""
+                render()
+            end
+            if not buildRequest and now - lastSent >= 1 then send("hello") end
+        end)
+        heartbeat:Start(3)
+    end
+end
+
+end

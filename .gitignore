@@ -1,0 +1,9 @@
+.DS_Store
+.codex/
+.env
+.env.*
+__pycache__/
+*.py[cod]
+mac-preview/dist/
+*.flownodes
+!mac-preview/Delayed Room Status.flownodes

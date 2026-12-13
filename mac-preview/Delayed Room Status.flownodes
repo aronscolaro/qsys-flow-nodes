@@ -1,0 +1,25 @@
+{
+  "format": "FlowNodes/1",
+  "name": "Delayed Room Status",
+  "revision": 0,
+  "nodes": [
+    {
+      "id": "StartMeeting", "op": "On button press", "x": 35, "y": 45,
+      "fields": {"Control ID": "StartMeeting", "Caption": "Start meeting", "Panel order": 1},
+      "inputs": {"In1": "Wait"}
+    },
+    {
+      "id": "Wait", "op": "After delay", "x": 300, "y": 45,
+      "fields": {}, "inputs": {"In1": "Seconds", "In2": "ShowStatus"}
+    },
+    {
+      "id": "Seconds", "op": "Number", "x": 35, "y": 205,
+      "fields": {"Number literal": "2"}, "inputs": {}
+    },
+    {
+      "id": "ShowStatus", "op": "Show message", "x": 565, "y": 45,
+      "fields": {"Display ID": "RoomStatus", "Caption": "Room status", "Message": "Meeting in progress", "Panel order": 2},
+      "inputs": {}
+    }
+  ]
+}
