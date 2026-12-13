@@ -1,28 +1,53 @@
 # Flow Nodes for Q-SYS
 
-Build Lua plugins by connecting nodes on the Q-SYS Designer schematic. A **UCI control** node defines a real button, fader, knob, text field, list or indicator. **Build Plugin** compiles the connected program into a standalone, editable `.qplug`.
+![Flow Nodes 2.1.1](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/badges/flow-nodes.svg) ![Room Status 1.0.1.1](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/badges/room-status.svg) ![Q-SYS Designer 10.5.1 F6](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/badges/designer.svg) [![License GPLv3](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/badges/license.svg)](https://github.com/aronscolaro/qsys-flow-nodes/blob/main/LICENSE)
 
-Developed by Aron Scolaro · [GPLv3](LICENSE) · [aronscolaro.com](https://aronscolaro.com)
+Build an editable Lua plugin by wiring controls, events and actions on the Q-SYS schematic. Start with **Visual Lua.qsys** to preview a working graph before exporting your own plugin.
 
-## Version 2.1.1
+[![Download Q-SYS ZIP](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/badges/download.svg)](https://github.com/aronscolaro/qsys-flow-nodes/raw/refs/heads/main/downloads/qsys-flow-nodes.zip)　[SHA-256](https://github.com/aronscolaro/qsys-flow-nodes/blob/main/downloads/SHA256SUMS.txt)　·　**Developed by Aron Scolaro**　·　[aronscolaro.com](https://aronscolaro.com)
 
-[Download the Q-SYS package](https://github.com/aronscolaro/qsys-flow-nodes/raw/refs/heads/main/downloads/qsys-flow-nodes.zip) · [SHA-256](downloads/SHA256SUMS.txt)
+![Room Status UCI displaying Meeting in progress after the button press](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/images/flow-nodes-02-preview.png)
 
-Install **Plugins/Flow Nodes.qplug** to edit a graph. **Plugins/Room Status.qplug** is an optional standalone example. The package includes both starter designs. Use a single copy of each plugin ID.
+In the Visual Lua example, **Run Preview** sends five nodes and two UCI controls to the preview panel. **Start meeting** updates the room status locally.
+
+Install **Flow Nodes** to edit graphs. **Room Status** is an optional example that runs independently. The two starter designs use the 9.10.2 file format. Save a separate copy if you upgrade a design in 10.5.1.
+
+Copy **Plugins/Flow Nodes.qplug** to the Designer plugins folder. To open the standalone example, also install **Plugins/Room Status.qplug**.
 
 The compiler now defines `GetProperties()` for standalone and preview panels, even with no custom properties. Rebuild previously generated panels to include that fix. Generated visual plugins use the fourth version field for this compiler update, preserving the per-builder revision. Room Status is version 1.0.1.1. Its button updates the readout to **Meeting in progress**.
 
-Both starter projects link the default UCI style, open with their control layer visible and use dark text on light status fields. The tests check all three conditions. In Designer 10.5.1, confirm the version notice when opening a 9.10.2 example. Save a copy if you also need the original version.
+## Panels and properties
 
-The previous Mac release is separate from this Q-SYS update.
+Captured in Q-SYS Designer 10.5.1 on Windows in local emulation (F6).
 
-The downloads include the Q-SYS Designer plugin and example designs for Windows, and a standalone node editor for Apple Silicon Macs running macOS 13 or later. The Mac build uses an ad-hoc signature. [Download the latest release](https://github.com/aronscolaro/qsys-flow-nodes/releases/latest)
+<details>
+<summary>Flow Node and its properties</summary>
 
-![The Room Status graph running in the Mac editor, with its UCI controls and Lua events](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/mac-preview/Flow%20Nodes%20on%20Mac.png)
+![Flow Node describing how to wire the button output](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/images/flow-nodes-01-node.png)
+
+![Visual Node properties for a UCI trigger button](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/images/flow-nodes-properties.png)
+
+</details>
+
+<details>
+<summary>Room Status · standalone example</summary>
+
+![Standalone Room Status plugin showing the updated meeting text](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/images/room-status-01-meeting.png)
+
+![Room Status debug property](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/images/room-status-properties.png)
+
+</details>
+
+<details>
+<summary>Meeting Room · simulated display</summary>
+
+![Meeting Room UCI with Wireless selected and feedback from the simulator](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/docs/images/flow-nodes-03-meeting.png)
+
+</details>
 
 ## Try it in two minutes
 
-1. Extract **Flow Nodes.zip** on your Windows Designer machine. Copy **Flow Nodes.qplug** to **Documents\QSC\Q-Sys Designer\Plugins**. Open **Visual Lua.qsys**. It contains a small working graph, a preview component and a UCI with both controls already placed.
+1. Extract the Q-SYS ZIP linked above on your Windows Designer machine. Copy **Plugins/Flow Nodes.qplug** to **Documents\QSC\Q-Sys Designer\Plugins**. Open **Visual Lua.qsys**. It contains a small working graph, a preview component and a UCI with both controls already placed.
 2. Press **F6** to emulate. Click **Run Preview** on the schematic. Open **User Control Interfaces → Room Status → Controls** and press **Start meeting**. The readout displays **Meeting in progress**.
 3. Return to Design mode. Select the **Text** node and change its **Text** property to **Room is booked**. Emulate again, click **Run Preview**, and press **Start meeting** to see the new message.
 4. To export your changes, double-click **Build Plugin** in emulation and click **Generate Plugin**. The initial example is also included as **Room Status.qplug**. You can install that file on its own.
@@ -32,6 +57,10 @@ Edit nodes and wires in Design mode. Use Emulate or Run for checking, previewing
 ## Build a new graph
 
 ### Build and test on a Mac
+
+The [separate Mac release](https://github.com/aronscolaro/qsys-flow-nodes/releases/latest) includes the standalone editor. The Q-SYS ZIP above targets Designer on Windows.
+
+![The Room Status graph running in the Mac editor, with its UCI controls and Lua events](https://raw.githubusercontent.com/aronscolaro/qsys-flow-nodes/main/mac-preview/Flow%20Nodes%20on%20Mac.png)
 
 Open **Flow Nodes Preview.app** from the Mac release ZIP. The editor runs the generated Lua locally and restores your last draft on startup. The download also includes **Delayed Room Status.flownodes**, a working two-second timer example.
 
@@ -146,4 +175,8 @@ Run the following from the package directory.
 - `python3 tests/starter.py` checks the ZIP and both native schematics with the independent `nrbf==0.1.2` reader, including wire endpoints, source fingerprints and UCI links.
 - On a Mac with Xcode Command Line Tools, run `mac-preview/script/build_and_run.sh --package` to build the local app and ZIP with Lua 5.3.6. With dkjson on the Lua package path, run `lua5.3 tests/mac-studio.lua "mac-preview/dist/Flow Nodes Preview.app/Contents/Resources"` to exercise the bundled compiler, timers, UCI controls and exported Lua.
 
-These checks run locally in Lua 5.3 and inspect the native project files. Interactive verification in Q-SYS Designer on Windows and commissioning on a Core are pending.
+These checks run locally in Lua 5.3 and inspect the native project files. Both starter designs were checked in Designer 10.5.1. Commissioning on a Core remains a separate step.
+
+## License
+
+Developed by Aron Scolaro · [GPLv3](https://github.com/aronscolaro/qsys-flow-nodes/blob/main/LICENSE).

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="141" height="24" viewBox="0 0 141 24" role="img" aria-label="Flow Nodes 2.1.1">
+  <title>Flow Nodes 2.1.1</title>
+  <rect width="141" height="24" rx="4" fill="#166b72"/>
+  <path fill="#273847" d="M4 0H88V24H4Q0 24 0 20V4Q0 0 4 0Z"/>
+  <g fill="white" font-family="Verdana,Arial,sans-serif" font-size="12" text-anchor="middle">
+    <text x="44.0" y="16">Flow Nodes</text><text x="114.5" y="16" font-weight="bold">2.1.1</text>
+  </g>
+</svg>
