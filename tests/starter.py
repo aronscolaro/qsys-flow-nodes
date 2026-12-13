@@ -9,7 +9,7 @@ from nrbf import NRBFParser
 root = Path(__file__).resolve().parents[1]
 with ZipFile(root / "Flow Nodes.zip") as archive:
     assert archive.testzip() is None
-    assert set(archive.namelist()) == {"Flow Nodes.qplug", "Room Status.qplug", "Visual Lua.qsys", "Meeting Room.qsys", "README.md"}
+    assert set(archive.namelist()) == {"Flow Nodes.qplug", "Room Status.qplug", "Visual Lua.qsys", "Meeting Room.qsys", "README.md", "LICENSE"}
     for name in archive.namelist():
         assert archive.read(name) == (root / name).read_bytes()
 
@@ -81,8 +81,16 @@ assert wires_for(on_canvas) == {
 }
 
 panel, = items(document["_WebPanels"])
+# The native Designer resolves the style as the UCI is attached, even for <NONE>.
+default_style, = items(document["_Styles"])
+assert deref(default_style["_Name"]) == "<NONE>"
+assert deref(deref(panel["_Style"])["_Link"]) is default_style
 page, = items(panel["_Pages"])
 layer, = items(page["_Layers"])
+assert not layer["_IsHidden"]
+for widget in items(layer["_Children"]) + on_canvas:
+    if widget["__class__"] == "QSC.QSys.Design.ControlStyle" and deref(widget["_VisualStyle"])["value__"] == 4:
+        assert widget["_TextColor"] in (0xff183442, 0xff23333e) and widget["_Color"] in (0xffeff3f6, 0xfff3f8f9)
 assert deref(panel["_Title"]) == "Meeting Room"
 assert deref(page["_Title"]) == "Video Source"
 controls = {}
@@ -143,8 +151,16 @@ def linked_controls(elements, owner):
 
 assert linked_controls(on_canvas, nodes["BuildPlugin"]) == {"Preview","BuildStatus"}
 panel, = items(document["_WebPanels"])
+# The native Designer resolves the style as the UCI is attached, even for <NONE>.
+default_style, = items(document["_Styles"])
+assert deref(default_style["_Name"]) == "<NONE>"
+assert deref(deref(panel["_Style"])["_Link"]) is default_style
 page, = items(panel["_Pages"])
 layer, = items(page["_Layers"])
+assert not layer["_IsHidden"]
+for widget in items(layer["_Children"]) + on_canvas:
+    if widget["__class__"] == "QSC.QSys.Design.ControlStyle" and deref(widget["_VisualStyle"])["value__"] == 4:
+        assert widget["_TextColor"] in (0xff183442, 0xff23333e) and widget["_Color"] in (0xffeff3f6, 0xfff3f8f9)
 assert deref(panel["_Title"]) == "Room Status" and deref(page["_Title"]) == "Controls"
 assert linked_controls(items(layer["_Children"]), nodes["PreviewPanel"]) == {"StartMeeting","RoomStatus"}
 assert b"source placeholder" not in raw and b"preview placeholder" not in raw

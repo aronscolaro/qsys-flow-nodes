@@ -1,6 +1,8 @@
 -- Embedded in an exported plugin. title and widgets are private to its design-time helpers.
 function GetPrettyName() return title end
 function GetColor() return { 40, 116, 116 } end
+-- Designer calls this even when the generated panel has no settings.
+function GetProperties() return {} end
 function GetPages() return { { name = "UCI" } } end
 function GetControls()
     local list = {}

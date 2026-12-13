@@ -2,7 +2,19 @@
 
 Build Lua plugins by connecting nodes on the Q-SYS Designer schematic. A **UCI control** node defines a real button, fader, knob, text field, list or indicator. **Build Plugin** compiles the connected program into a standalone, editable `.qplug`.
 
-developed by Aron Scolaro - aronscolaro.com
+Developed by Aron Scolaro · [GPLv3](LICENSE) · [aronscolaro.com](https://aronscolaro.com)
+
+## Version 2.1.1
+
+[Download the Q-SYS package](https://github.com/aronscolaro/qsys-flow-nodes/raw/refs/heads/main/downloads/qsys-flow-nodes.zip) · [SHA-256](downloads/SHA256SUMS.txt)
+
+Install **Plugins/Flow Nodes.qplug** to edit a graph. **Plugins/Room Status.qplug** is an optional standalone example. The package includes both starter designs. Use a single copy of each plugin ID.
+
+The compiler now defines `GetProperties()` for standalone and preview panels, even with no custom properties. Rebuild previously generated panels to include that fix. Generated visual plugins use the fourth version field for this compiler update, preserving the per-builder revision. Room Status is version 1.0.1.1. Its button updates the readout to **Meeting in progress**.
+
+Both starter projects link the default UCI style, open with their control layer visible and use dark text on light status fields. The tests check all three conditions. In Designer 10.5.1, confirm the version notice when opening a 9.10.2 example. Save a copy if you also need the original version.
+
+The previous Mac release is separate from this Q-SYS update.
 
 The downloads include the Q-SYS Designer plugin and example designs for Windows, and a standalone node editor for Apple Silicon Macs running macOS 13 or later. The Mac build uses an ad-hoc signature. [Download the latest release](https://github.com/aronscolaro/qsys-flow-nodes/releases/latest)
 

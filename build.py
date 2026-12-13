@@ -12,7 +12,7 @@ SRC = ROOT / "src"
 EDITOR_ID = "9619fc34-da74-48a2-a998-19a1c2ce682c"
 MARKER = b"-- Flow Nodes source placeholder\n"
 PREVIEW_MARKER = b"-- Room Status preview placeholder\n"
-DEVELOPER_CREDIT = 'local developerCredit = "developed by Aron Scolaro - aronscolaro.com"'
+DEVELOPER_CREDIT = 'local developerCredit = "Developed by Aron Scolaro - aronscolaro.com  |  GPLv3"'
 
 
 def encode_string(data):
@@ -59,7 +59,7 @@ def plugin_sources():
         read("export.lua"), read("catalog.lua"), read("compiler.lua"),
     ])
     editor = "\n".join([
-        "-- Flow Nodes for Q-SYS", "local spec = {}", "local standaloneRuntime = " + literal("\n".join([DEVELOPER_CREDIT, panel, runtime])),
+        "-- SPDX-License-Identifier: GPL-3.0-only", "-- Flow Nodes for Q-SYS", "local spec = {}", "local standaloneRuntime = " + literal("\n".join([DEVELOPER_CREDIT, panel, runtime])),
         compiler, panel, read("visual-panel.lua"), read("visual-runtime.lua"),
         "if Controls and not isVisual(nodeRole(Properties)) then", runtime, "end", ""
     ])
@@ -93,6 +93,7 @@ def build():
     for name, payload in files.items():
         (ROOT / name).write_bytes(payload)
     files["README.md"] = (ROOT / "README.md").read_bytes()
+    files["LICENSE"] = (ROOT / "LICENSE").read_bytes()
     with ZipFile(ROOT / "Flow Nodes.zip", "w") as package:
         for name, payload in files.items():
             entry = ZipInfo(name, (2026, 12, 12, 0, 0, 0))

@@ -149,7 +149,7 @@ local first = s.GeneratedCode.String
 assert(next(env.files) and select(2, next(env.files)) == first)
 local ge, gc = make(first)
 assert(ge.PluginInfo.Id ~= env.PluginInfo.Id and ge.PluginInfo.Name == "Flow Nodes~Generated~Training Room")
-assert(ge.PluginInfo.Author=="developed by Aron Scolaro - aronscolaro.com")
+assert(ge.PluginInfo.Author=="Developed by Aron Scolaro - aronscolaro.com  |  GPLv3")
 assert(not ge.Properties["Node Type"] and ge.Properties["Display Connection"].Value == "Simulator")
 assert(gc.Source3.Legend == 'Document "Camera"' and not gc.Generate)
 tap(gc.Source3)

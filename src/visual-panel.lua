@@ -5,7 +5,7 @@ local visualColors = {
 }
 local legacy = { props=GetProperties, rectify=RectifyProperties, name=GetPrettyName, color=GetColor,
     pages=GetPages, controls=GetControls, layout=GetControlLayout }
-PluginInfo.Version, PluginInfo.BuildVersion = "2.1.0.0", "2.1.0.0"
+PluginInfo.Version, PluginInfo.BuildVersion = "2.1.1.0", "2.1.1.0"
 PluginInfo.Description = "Build native Lua plugins with visual nodes, control wires and UCI widgets."
 
 local function isVisual(r) return r == VISUAL or r == BUILDER end
@@ -160,6 +160,9 @@ function GetControlLayout(props)
         label(d.help,20,60,580,60,15,colors.dim)
         for i, p in ipairs(d.ports) do label(p[1] .. "  ·  " .. p[2] .. (p[3] and " (optional)" or ""),
             20 + ((i-1)%2)*290,132+math.floor((i-1)/2)*34,280,30,14) end
+        if #d.ports == 0 then
+            label("In Design mode, edit this node in Properties and expose its output under Control Pins.",20,132,575,56,14,colors.dim)
+        end
         label("Output  ·  " .. d.kind,20,207,575,28,14,colors.dim)
     else
         local extra = property(props,"page_index",1) == 2

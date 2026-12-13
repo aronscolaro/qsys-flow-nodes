@@ -49,7 +49,7 @@ assert(runDocument(doc).values.Status=="")
 assert(pressControl("Button").values.Status=="12")
 doc.revision=6
 local built=buildDocument(doc)
-assert(built.revision==7 and built.source:find("1.0.7.0",1,true))
+assert(built.revision==7 and built.source:find("1.0.7.1",1,true))
 assert(startSimulation(built.source).values.Status=="")
 assert(pressControl("Button").values.Status=="12")
 stopSimulation()

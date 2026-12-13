@@ -27,8 +27,10 @@ local function definitions(plugin)
     return c
 end
 local exported = stage(generated,environment())
-local credit="developed by Aron Scolaro - aronscolaro.com"
+local credit="Developed by Aron Scolaro - aronscolaro.com  |  GPLv3"
 assert(design.PluginInfo.Author==credit and exported.PluginInfo.Author==credit)
+assert(type(exported.GetProperties) == "function" and next(exported.GetProperties()) == nil)
+assert(generated:find("SPDX-License-Identifier: GPL-3.0-only",1,true))
 local C = definitions(exported)
 local layout, decoration = exported.GetControlLayout({})
 local function credited(graphics)
@@ -44,6 +46,7 @@ C.StartMeeting.EventHandler(C.StartMeeting)
 assert(C.RoomStatus.String == "Meeting in progress")
 local panel = compile(graph,roots,"Room Status",1,true)
 local debugPanel = stage(panel,environment())
+assert(type(debugPanel.GetProperties) == "function" and next(debugPanel.GetProperties()) == nil)
 local cp = definitions(debugPanel)
 assert(debugPanel.PluginInfo.Id ~= exported.PluginInfo.Id and cp.code.definition.PinStyle == "Input")
 assert(debugPanel.PluginInfo.Author==credit and credited(select(2,debugPanel.GetControlLayout({}))))
